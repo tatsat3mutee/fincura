@@ -1,277 +1,124 @@
-import { useEffect, useState } from 'react'
+import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api/client'
+import Dialog from '../components/Dialog'
+import UpiQr from '../components/UpiQr'
+import { useAuth } from '../context/AuthContext'
+import { messageOf, useLoad, useSave } from '../lib/hooks'
+import { payPageLink, whatsappLink, type PayRequest } from '../lib/upi'
+import { useAppStore } from '../store/useAppStore'
 import type { Split, SplitMember } from '../types'
-import '../styles/splits.css'
-
-interface MemberDraft {
-  name: string
-  share_amount: string
-}
+import { formatCurrency, money } from '../types'
 
 export default function Splits() {
-  const [splits, setSplits] = useState<Split[]>([])
-  const [loading, setLoading] = useState(true)
-  const [showModal, setShowModal] = useState(false)
-  const [error, setError] = useState('')
-
-  // Form state
-  const [title, setTitle] = useState('')
-  const [totalAmount, setTotalAmount] = useState('')
-  const [members, setMembers] = useState<MemberDraft[]>([
-    { name: '', share_amount: '' },
-    { name: '', share_amount: '' },
-  ])
-  const [saving, setSaving] = useState(false)
-  const [formError, setFormError] = useState('')
-
-  function load() {
-    setLoading(true)
-    api.get<Split[]>('/splits')
-      .then(setSplits)
-      .catch(e => setError(e instanceof Error ? e.message : 'Failed to load'))
-      .finally(() => setLoading(false))
-  }
-
-  useEffect(() => { load() }, [])
-
-  const totalAssigned = members.reduce((s, m) => s + (parseFloat(m.share_amount) || 0), 0)
-  const total = parseFloat(totalAmount) || 0
-  const myShare = total > 0 ? Math.max(0, total - totalAssigned) : 0
-
-  function updateMember(idx: number, field: keyof MemberDraft, val: string) {
-    setMembers(prev => prev.map((m, i) => i === idx ? { ...m, [field]: val } : m))
-  }
-  function addMember() {
-    setMembers(prev => [...prev, { name: '', share_amount: '' }])
-  }
-  function removeMember(idx: number) {
-    setMembers(prev => prev.filter((_, i) => i !== idx))
-  }
-
-  // Auto-split evenly
-  function splitEvenly() {
-    if (!total || members.length === 0) return
-    const share = Math.round((total / (members.length + 1)) * 100) / 100
-    setMembers(prev => prev.map(m => ({ ...m, share_amount: String(share) })))
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    setFormError('')
-    const validMembers = members.filter(m => m.name.trim() && parseFloat(m.share_amount) > 0)
-    if (!validMembers.length) { setFormError('Add at least one person with a valid share'); return }
-    if (!total) { setFormError('Enter the total bill amount'); return }
-    setSaving(true)
-    try {
-      await api.post('/splits', {
-        title,
-        total_amount: total,
-        members: validMembers.map(m => ({ name: m.name.trim(), share_amount: parseFloat(m.share_amount) })),
-      })
-      setShowModal(false)
-      resetForm()
-      load()
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Failed to save')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  function resetForm() {
-    setTitle('')
-    setTotalAmount('')
-    setMembers([{ name: '', share_amount: '' }, { name: '', share_amount: '' }])
-    setFormError('')
-  }
-
-  async function togglePaid(splitId: number, memberId: number) {
-    await api.patch(`/splits/${splitId}/members/${memberId}/paid`, {})
-    setSplits(prev => prev.map(s =>
-      s.id !== splitId ? s : {
-        ...s,
-        members: s.members.map((m: SplitMember) =>
-          m.id !== memberId ? m : { ...m, paid: !m.paid }
-        ),
-      }
-    ))
-  }
-
-  async function deleteSplit(id: number) {
-    await api.del(`/splits/${id}`)
-    setSplits(prev => prev.filter(s => s.id !== id))
-  }
-
-  const totalOwed = splits.reduce((sum, s) =>
-    sum + s.members.filter(m => !m.paid).reduce((ss, m) => ss + m.share_amount, 0), 0)
+  const { user } = useAuth()
+  const { addToast, changed } = useAppStore()
+  const { data: splits, error } = useLoad<Split[]>('/splits')
+  const [adding, setAdding] = useState(false)
+  const [asking, setAsking] = useState<{ split: Split; member: SplitMember } | null>(null)
+  const currency = user!.currency
+  const owed = splits?.flatMap(s => s.members).filter(m => !m.paid).reduce((s, m) => s + m.share_amount, 0) ?? 0
+  const run = (work: Promise<unknown>) => work.then(changed).catch(e => addToast('error', messageOf(e)))
 
   return (
-    <div className="splits-page">
-      <div className="splits-header">
-        <div>
-          <h1 className="splits-title">Bill Splits</h1>
-          {totalOwed > 0 && (
-            <p className="splits-owed">₹{totalOwed.toLocaleString('en-IN', { maximumFractionDigits: 2 })} still owed to you</p>
-          )}
-        </div>
-        <button className="btn-primary" onClick={() => { resetForm(); setShowModal(true) }}>
-          + New split
-        </button>
+    <div className="sheet">
+      <div className="sheet-head">
+        <h1>Splits</h1>
+        {owed > 0 && <p><b>{money(owed, currency)}</b> to come back to you</p>}
+        <button className="btn btn--main" onClick={() => setAdding(true)}>Split a bill</button>
       </div>
-
-      {error && <p className="splits-error">{error}</p>}
-
-      {loading ? (
-        <div className="splits-empty">Loading…</div>
-      ) : splits.length === 0 ? (
-        <div className="splits-empty">
-          <div className="splits-empty-icon">🧾</div>
-          <p>No splits yet. Add a bill to track who owes what.</p>
-        </div>
-      ) : (
-        <div className="splits-list">
-          {splits.map(split => {
-            const pendingTotal = split.members.filter(m => !m.paid).reduce((s, m) => s + m.share_amount, 0)
-            const myPart = split.total_amount - split.members.reduce((s, m) => s + m.share_amount, 0)
-            const allSettled = split.members.every(m => m.paid)
-            return (
-              <div key={split.id} className={'split-card' + (allSettled ? ' split-card--settled' : '')}>
-                <div className="split-card-header">
-                  <div>
-                    <h3 className="split-card-title">{split.title}</h3>
-                    <p className="split-card-meta">
-                      Total ₹{split.total_amount.toLocaleString('en-IN')}
-                      {myPart > 0 && <> · Your share ₹{myPart.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</>}
-                      {allSettled
-                        ? <span className="split-settled-badge">✓ Settled</span>
-                        : <> · <span className="split-pending-amt">₹{pendingTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })} pending</span></>}
-                    </p>
-                  </div>
-                  <button
-                    className="split-delete-btn"
-                    onClick={() => deleteSplit(split.id)}
-                    title="Delete split"
-                  >✕</button>
-                </div>
-
-                <div className="split-members-list">
-                  {split.members.map(m => (
-                    <div key={m.id} className={'split-member-row' + (m.paid ? ' split-member-row--paid' : '')}>
-                      <div className="split-member-info">
-                        <span className="split-member-name">{m.name}</span>
-                        <span className="split-member-amount">
-                          ₹{m.share_amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                        </span>
-                      </div>
-                      <button
-                        className={'split-paid-btn' + (m.paid ? ' split-paid-btn--done' : '')}
-                        onClick={() => togglePaid(split.id, m.id)}
-                      >
-                        {m.paid ? '✓ Paid' : 'Mark paid'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-
-      {/* Create modal */}
-      {showModal && (
-        <div className="modal-overlay" onClick={() => setShowModal(false)}>
-          <div className="modal-card modal-card--wide" onClick={e => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2 className="modal-title">New bill split</h2>
-              <button className="modal-close" onClick={() => setShowModal(false)}>✕</button>
+      {error && <p className="empty">{error}</p>}
+      {splits?.length === 0 && <p className="empty">Paid for everyone? Add the bill, and send each person their share with a UPI QR code on WhatsApp.</p>}
+      {splits?.map(s => {
+        const mine = s.total_amount - s.members.reduce((t, m) => t + m.share_amount, 0)
+        return (
+          <section key={s.id} className="block">
+            <div className="budget-top">
+              <h2>{s.title}</h2>
+              <button className="link down" aria-label={`Delete ${s.title}`} onClick={() => confirm(`Delete ${s.title}?`) && run(api.del(`/splits/${s.id}`))}>Delete</button>
             </div>
-
-            <form onSubmit={handleSubmit} className="splits-form">
-              <label className="form-label">
-                What was this for?
-                <input
-                  type="text"
-                  value={title}
-                  onChange={e => setTitle(e.target.value)}
-                  className="form-input"
-                  placeholder="e.g. Dinner at Taj, Goa trip"
-                  required
-                  autoFocus
-                />
-              </label>
-
-              <label className="form-label">
-                Total bill amount
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  value={totalAmount}
-                  onChange={e => setTotalAmount(e.target.value)}
-                  className="form-input"
-                  placeholder="e.g. 727"
-                  required
-                />
-              </label>
-
-              <div className="splits-people-header">
-                <span className="form-label" style={{ margin: 0 }}>People who owe you</span>
-                <button type="button" className="splits-evenly-btn" onClick={splitEvenly}>
-                  Split evenly
-                </button>
+            <p className="quiet">{formatCurrency(s.total_amount, currency)} in all{mine > 0.005 && `, your share ${formatCurrency(mine, currency)}`}</p>
+            {s.members.map(m => (
+              <div key={m.id} className="person">
+                <span className="item-text"><b>{m.name}</b><small>{formatCurrency(m.share_amount, currency)}{m.paid && ', paid'}</small></span>
+                <span className="row">
+                  {!m.paid && currency === 'INR' && <button className="btn btn--line" onClick={() => setAsking({ split: s, member: m })}>Ask</button>}
+                  <button className={m.paid ? 'link' : 'btn btn--main'} onClick={() => run(api.patch(`/splits/${s.id}/members/${m.id}/paid`, {}))}>{m.paid ? 'Undo' : 'Mark paid'}</button>
+                </span>
               </div>
-
-              <div className="splits-people-list">
-                {members.map((m, i) => (
-                  <div key={i} className="splits-person-row">
-                    <input
-                      type="text"
-                      value={m.name}
-                      onChange={e => updateMember(i, 'name', e.target.value)}
-                      className="form-input"
-                      placeholder={`Person ${i + 1}`}
-                    />
-                    <div className="splits-amount-wrap">
-                      <span className="splits-currency">₹</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={m.share_amount}
-                        onChange={e => updateMember(i, 'share_amount', e.target.value)}
-                        className="form-input"
-                        placeholder="0"
-                      />
-                    </div>
-                    {members.length > 1 && (
-                      <button type="button" className="split-remove" onClick={() => removeMember(i)}>✕</button>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              <button type="button" className="split-add" onClick={addMember}>+ Add person</button>
-
-              {total > 0 && (
-                <div className="splits-my-share">
-                  <span>Your share</span>
-                  <strong>₹{myShare.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</strong>
-                  {Math.abs(totalAssigned - (total - myShare)) > 0.01 && (
-                    <span className="splits-unassigned"> (₹{Math.abs(total - totalAssigned - myShare).toLocaleString('en-IN', { maximumFractionDigits: 2 })} unassigned)</span>
-                  )}
-                </div>
-              )}
-
-              {formError && <p className="form-error">{formError}</p>}
-
-              <button type="submit" className="btn-primary btn-full" disabled={saving}>
-                {saving ? 'Saving…' : 'Create split'}
-              </button>
-            </form>
-          </div>
-        </div>
+            ))}
+          </section>
+        )
+      })}
+      {adding && <SplitForm currency={currency} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); changed() }} />}
+      {asking && (
+        <Dialog title={`Ask ${asking.member.name}`} onClose={() => setAsking(null)}>
+          {user!.upi_id
+            ? <Ask request={{ upi: user!.upi_id, name: user!.name, amount: asking.member.share_amount, note: asking.split.title }} to={asking.member.name} />
+            : <p><Link to="/settings">Add your UPI ID in settings</Link>, then come back to send a QR code.</p>}
+        </Dialog>
       )}
     </div>
+  )
+}
+
+function Ask({ request: r, to }: { request: PayRequest; to: string }) {
+  const { addToast } = useAppStore()
+  const link = payPageLink(r)
+  const text = `Hi ${to}, your share for ${r.note} is ${formatCurrency(r.amount)}. Pay me by UPI: ${link}`
+  return (
+    <div className="stack" style={{ justifyItems: 'center', textAlign: 'center' }}>
+      <UpiQr request={r} />
+      <p><b className="num" style={{ fontSize: '2rem' }}>{formatCurrency(r.amount)}</b><br /><span className="quiet">to {r.upi}</span></p>
+      <a className="btn btn--main btn--wide" href={whatsappLink(text)} target="_blank" rel="noreferrer">Send on WhatsApp</a>
+      <button className="btn btn--line btn--wide" onClick={() => navigator.clipboard.writeText(text).then(() => addToast('success', 'Message copied'), () => addToast('error', 'Could not copy'))}>Copy message</button>
+      <p className="quiet">The money goes straight to your bank. Mark it paid here once it arrives.</p>
+    </div>
+  )
+}
+
+function SplitForm({ currency, onClose, onSaved }: { currency: string; onClose: () => void; onSaved: () => void }) {
+  const [title, setTitle] = useState('')
+  const [total, setTotal] = useState('')
+  const [names, setNames] = useState('')
+  const [even, setEven] = useState(true)
+  const [shares, setShares] = useState<Record<string, string>>({})
+  const { busy, error, setError, save } = useSave()
+
+  const people = [...new Set(names.split(/[,\n]/).map(n => n.trim()).filter(Boolean))]
+  const bill = Number(total) || 0
+  const each = people.length ? Math.floor(bill / (people.length + 1) * 100) / 100 : 0
+  const shareOf = (n: string) => (even ? each : Number(shares[n]) || 0)
+  const mine = bill - people.reduce((s, n) => s + shareOf(n), 0)
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!title.trim()) return setError('Say what the bill was for.')
+    if (!(bill > 0)) return setError('Enter the bill amount.')
+    if (!people.length) return setError('Add at least one name.')
+    if (people.some(n => !(shareOf(n) > 0))) return setError('Give everyone a share above 0.')
+    if (mine < -0.005) return setError('The shares add up to more than the bill.')
+    if (await save(() => api.post('/splits', { title: title.trim(), total_amount: bill, members: people.map(n => ({ name: n, share_amount: shareOf(n) })) }))) onSaved()
+  }
+
+  return (
+    <Dialog title="Split a bill" onClose={onClose}>
+      <form className="form" onSubmit={submit} noValidate>
+        <label className="field">What for<input className="input" data-first autoFocus value={title} maxLength={100} onChange={e => setTitle(e.target.value)} placeholder="Dinner at Karim’s" /></label>
+        <label className="field">Total bill<input className="input input--money" type="number" inputMode="decimal" min="0" step="0.01" value={total} onChange={e => setTotal(e.target.value)} placeholder="0" /></label>
+        <label className="field">Who owes you <small>Names, with commas between them. Leave yourself out.</small><input className="input" value={names} onChange={e => setNames(e.target.value)} placeholder="Ravi, Meera, Sam" /></label>
+        <div className="seg" role="group" aria-label="How to split"><button type="button" aria-pressed={even} onClick={() => setEven(true)}>Equally</button><button type="button" aria-pressed={!even} onClick={() => setEven(false)}>By amount</button></div>
+        {people.length > 0 && bill > 0 && (
+          <div>
+            {people.map(n => (
+              <div key={n} className="person"><span>{n}</span>{even ? <b>{formatCurrency(each, currency)}</b> : <input className="input" style={{ width: 120 }} type="number" inputMode="decimal" min="0" step="0.01" aria-label={`Share for ${n}`} value={shares[n] ?? ''} onChange={e => setShares(s => ({ ...s, [n]: e.target.value }))} />}</div>
+            ))}
+            <div className="person"><span>You</span><b className={mine < -0.005 ? 'down' : ''}>{formatCurrency(mine, currency)}</b></div>
+          </div>
+        )}
+        <p className="error" role="alert">{error}</p>
+        <button className="btn btn--main btn--wide" disabled={busy}>Save split</button>
+      </form>
+    </Dialog>
   )
 }

@@ -1,71 +1,45 @@
 import { create } from 'zustand'
-import { devtools } from 'zustand/middleware'
+import type { Household, Scope } from '../types'
 
 export interface Toast {
   id: string
-  type: 'success' | 'error' | 'info'
+  type: 'success' | 'error'
   message: string
-}
-
-export interface HouseholdState {
-  id: number
-  name: string
-  invite_code: string
-  role: 'owner' | 'member'
+  undo?: () => void
 }
 
 interface AppStore {
-  // ── Month selector — shared across Dashboard, Transactions, Budgets, Charts ──
-  selectedMonth: string   // YYYY-MM
-  setSelectedMonth: (month: string) => void
-
-  // ── Household — needed across Transactions, Goals, Budgets, Household page ──
-  household: HouseholdState | null
-  setHousehold: (h: HouseholdState | null) => void
-
-  // ── Global toast queue ─────────────────────────────────────────────────────
+  /** YYYY-MM, or null for "whatever month it is now" so the app rolls over by itself. */
+  month: string | null
+  setMonth: (month: string | null) => void
+  scope: Scope
+  setScope: (scope: Scope) => void
+  household: Household | null
+  setHousehold: (h: Household | null) => void
   toasts: Toast[]
-  addToast: (type: Toast['type'], message: string) => void
+  addToast: (type: Toast['type'], message: string, undo?: () => void) => void
   removeToast: (id: string) => void
-
-  // ── Mutation signal — pages re-fetch when this changes ────────────────────
-  lastMutatedAt: number
-  triggerRefresh: () => void
+  /** Goes up after every change to entries, bills or budgets; pages fetch again when it does. */
+  version: number
+  changed: () => void
+  /** The add/edit entry dialog can be opened from any page. */
+  adding: boolean
+  setAdding: (v: boolean) => void
 }
 
-function currentMonth(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-}
-
-export const useAppStore = create<AppStore>()(
-  devtools(
-    (set) => ({
-      selectedMonth: currentMonth(),
-      setSelectedMonth: (month) => set({ selectedMonth: month }, false, 'setSelectedMonth'),
-
-      household: null,
-      setHousehold: (h) => set({ household: h }, false, 'setHousehold'),
-
-      toasts: [],
-      addToast: (type, message) =>
-        set(
-          (s) => ({
-            toasts: [...s.toasts, { id: `${Date.now()}-${Math.random()}`, type, message }],
-          }),
-          false,
-          'addToast',
-        ),
-      removeToast: (id) =>
-        set(
-          (s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }),
-          false,
-          'removeToast',
-        ),
-
-      lastMutatedAt: 0,
-      triggerRefresh: () => set({ lastMutatedAt: Date.now() }, false, 'triggerRefresh'),
-    }),
-    { name: 'FincuraStore' },
-  ),
-)
+export const useAppStore = create<AppStore>()((set) => ({
+  month: null,
+  setMonth: (month) => set({ month }),
+  scope: 'mine',
+  setScope: (scope) => set({ scope, month: null }),
+  household: null,
+  setHousehold: (household) => set((s) => ({ household, scope: household ? s.scope : 'mine' })),
+  toasts: [],
+  addToast: (type, message, undo) =>
+    set(() => ({ toasts: [{ id: crypto.randomUUID?.() ?? String(Math.random()), type, message, undo }] })), // only the newest, so they never cover the page
+  removeToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  version: 0,
+  changed: () => set((s) => ({ version: s.version + 1 })),
+  adding: false,
+  setAdding: (adding) => set({ adding }),
+}))

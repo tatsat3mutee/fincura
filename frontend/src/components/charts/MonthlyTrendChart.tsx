@@ -1,42 +1,24 @@
-import { useEffect, useState } from 'react'
-import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
-  Legend, ResponsiveContainer,
-} from 'recharts'
-import { api } from '../../api/client'
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { MonthlyTrendData } from '../../types'
-import { formatCurrency } from '../../types'
+import { money } from '../../types'
+import { brief } from '../Calendar'
 
-interface Props { currency: string; refreshKey?: number }
-
-export default function MonthlyTrendChart({ currency, refreshKey }: Props) {
-  const [data, setData] = useState<MonthlyTrendData | null>(null)
-
-  useEffect(() => {
-    setData(null)
-    api.get<MonthlyTrendData>('/charts/monthly-trend?months=6').then(setData)
-  }, [refreshKey])
-
-  if (!data) return <div className="chart-placeholder">Loading…</div>
-
-  const chartData = data.labels.map((label, i) => ({
-    month: label,
-    income: data.income[i],
-    expense: data.expense[i],
-  }))
-
+/** Income next to spending for each month. */
+export default function MonthlyTrendChart({ data, currency }: { data: MonthlyTrendData; currency: string }) {
+  const rows = data.labels.map((month, i) => ({ month, Income: data.income[i], Spent: data.expense[i] }))
+  const tick = { fontSize: 13, fill: 'var(--pencil)' }
   return (
-    <ResponsiveContainer width="100%" height={220}>
-      <LineChart data={chartData}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#e2ddd5" />
-        <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#6b6b6b' }} axisLine={false} tickLine={false} />
-        <YAxis tick={{ fontSize: 11, fill: '#6b6b6b' }} axisLine={false} tickLine={false}
-          tickFormatter={v => formatCurrency(v, currency)} width={80} />
-        <Tooltip formatter={(v: number) => formatCurrency(v, currency)} />
-        <Legend />
-        <Line type="monotone" dataKey="income" stroke="#2e7d52" strokeWidth={2} dot={false} name="Income" />
-        <Line type="monotone" dataKey="expense" stroke="#c0392b" strokeWidth={2} dot={false} name="Expense" />
-      </LineChart>
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart data={rows} barGap={2} margin={{ left: -8, right: 0, top: 8 }}>
+        <CartesianGrid vertical={false} stroke="var(--rule)" />
+        <XAxis dataKey="month" tick={tick} axisLine={false} tickLine={false} />
+        <YAxis tick={tick} axisLine={false} tickLine={false} tickFormatter={brief} width={52} />
+        <Tooltip formatter={(v: number) => money(v, currency)} cursor={{ fill: 'var(--tint)' }}
+          contentStyle={{ background: 'var(--paper)', border: '1px solid var(--rule)', borderRadius: 10, color: 'var(--ink)' }} />
+        <Legend formatter={v => <span style={{ color: 'var(--ink)' }}>{v}</span>} />
+        <Bar dataKey="Income" fill="var(--income)" radius={[5, 5, 0, 0]} isAnimationActive={false} />
+        <Bar dataKey="Spent" fill="var(--spend)" radius={[5, 5, 0, 0]} isAnimationActive={false} />
+      </BarChart>
     </ResponsiveContainer>
   )
 }

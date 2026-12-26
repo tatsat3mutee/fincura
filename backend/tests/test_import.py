@@ -74,3 +74,16 @@ def test_imported_entries_stay_personal(priya):
 ])
 def test_clean_note(raw, clean):
     assert clean_note(raw) == clean
+
+
+@pytest.mark.parametrize("note,name", [
+    ("auto", "Transport"), ("chai", "Food & Drink"), ("milk", "Groceries"), ("maid", "Housing & Bills"),
+    ("Zepto", "Groceries"), ("something odd", "Other"), ("biryani with team", "Food & Drink"),
+])
+def test_typed_lines_get_a_category(priya, note, name):
+    assert priya.get("/categories/suggest", note=note)["category_id"] == priya.cats[name]
+
+
+def test_typed_lines_remember_corrections(priya):
+    priya.spend(500, "2026-11-05", "Family", note="Chai")
+    assert priya.get("/categories/suggest", note="chai") == {"category_id": priya.cats["Family"], "category_from": "you"}

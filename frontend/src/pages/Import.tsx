@@ -1,241 +1,117 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api/client'
-import type { Category } from '../types'
+import { messageOf, useCategories, useMonth, useSave } from '../lib/hooks'
+import { dayShort } from '../lib/months'
 import { useAppStore } from '../store/useAppStore'
-import { useEffect } from 'react'
-import '../styles/transactions.css'
+import type { ImportRow } from '../types'
+import { formatCurrency, money } from '../types'
 
-interface PreviewRow {
-  txn_date: string
-  type: string
-  amount: number
-  note: string
-}
-
-const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5 MB
+type Row = ImportRow & { keep: boolean }
 
 export default function Import() {
-  const addToast = useAppStore((s) => s.addToast)
-  const [step, setStep] = useState<'upload' | 'preview' | 'done'>('upload')
-  const [preview, setPreview] = useState<PreviewRow[]>([])
-  const [categoryId, setCategoryId] = useState<number | ''>('')
-  const [categories, setCategories] = useState<Category[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [needsPassword, setNeedsPassword] = useState(false)
+  const { currency } = useMonth()
+  const { addToast, changed } = useAppStore()
+  const { categories } = useCategories()
+  const [file, setFile] = useState<File | null>(null)
   const [password, setPassword] = useState('')
-  const [pendingFile, setPendingFile] = useState<File | null>(null)
-  const fileRef = useRef<HTMLInputElement>(null)
+  const [locked, setLocked] = useState(false)
+  const [rows, setRows] = useState<Row[] | null>(null)
+  const [done, setDone] = useState(0)
+  const read = useSave(), store = useSave()
 
-  useEffect(() => {
-    api.get<Category[]>('/categories').then(setCategories).catch(() => {})
-  }, [])
-
-  async function uploadFile(file: File, pwd?: string) {
-    setError('')
-    setLoading(true)
-    try {
-      const form = new FormData()
-      form.append('file', file)
-      if (pwd) form.append('password', pwd)
-      const rows = await api.postForm<PreviewRow[]>('/import/preview', form)
-      if (!rows.length) { setError('No transactions found in this file.'); return }
-      setPreview(rows)
-      setStep('preview')
-      setNeedsPassword(false)
-      setPendingFile(null)
-      setPassword('')
-      if (rows.length >= 1000) {
-        addToast('info', 'Showing first 1,000 transactions. Your statement may have more.')
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!file) return
+    const form = new FormData()
+    form.append('file', file)
+    if (password) form.append('password', password)
+    await read.save(async () => {
+      try {
+        const found = await api.postForm<ImportRow[]>('/import/preview', form)
+        if (!found.length) throw new Error('We found no payments in this file. Try the statement as Excel or CSV from your bank’s website.')
+        setRows(found.map(r => ({ ...r, keep: !r.repeat })))
+        setPassword('')
+      } catch (err) {
+        const m = messageOf(err)
+        if (m === 'password_required' || m === 'wrong_password') {
+          setLocked(true)
+          throw new Error(m === 'wrong_password' ? 'That password did not open the file.' : 'This file is locked. Enter the password your bank gave you for it.')
+        }
+        throw err
       }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Upload failed'
-      if (msg === 'password_required') {
-        setNeedsPassword(true)
-        setPendingFile(file)
-        setError('')
-      } else if (msg === 'wrong_password') {
-        setError('Incorrect password. Please try again.')
-      } else {
-        setError(msg)
-      }
-    } finally {
-      setLoading(false)
+    })
+  }
+
+  const kept = rows?.filter(r => r.keep) ?? []
+  const change = (i: number, patch: Partial<Row>) => setRows(rs => rs!.map((r, j) => {
+    if (j === i) return { ...r, ...patch }
+    // Sorting one payee sorts the rest of that payee too
+    const twin = patch.category_id && r.note && r.note === rs![i].note && r.type === rs![i].type
+    return twin ? { ...r, category_id: patch.category_id! } : r
+  }))
+
+  async function confirm() {
+    const body = { rows: kept.map(({ txn_date, type, amount, note, category_id }) => ({ txn_date, type, amount, note, category_id })) }
+    if (await store.save(async () => setDone((await api.post<{ imported: number }>('/import/confirm', body)).imported))) {
+      setRows(null); setFile(null); setLocked(false); changed()
+      addToast('success', 'Statement added')
     }
   }
 
-  async function handleUpload(e: FormEvent) {
-    e.preventDefault()
-    const file = fileRef.current?.files?.[0]
-    if (!file) { setError('Please select a file.'); return }
-    if (file.size > MAX_FILE_SIZE) {
-      setError('File too large. Maximum size is 5 MB.')
-      return
-    }
-    await uploadFile(file)
+  if (!rows) {
+    return (
+      <div className="sheet">
+        <h1>Import a statement</h1>
+        {done > 0 && <p style={{ marginTop: 12 }}>{done} entries added. <Link to="/dashboard">Open your calendar</Link></p>}
+        <p className="lede" style={{ margin: '10px 0 20px' }}>Download the statement from your bank, then add it here. Fincura reads it, sorts each payment, and keeps only what you tick. The file itself is not stored.</p>
+        <form className="form" style={{ maxWidth: 480 }} onSubmit={submit}>
+          <label className="field">Statement <small>PDF, Excel or CSV, up to 5 MB</small>
+            <input className="input" style={{ paddingTop: 9 }} type="file" accept=".pdf,.csv,.xls,.xlsx" required onChange={e => { setFile(e.target.files?.[0] ?? null); setLocked(false); setPassword(''); read.setError('') }} />
+          </label>
+          {locked && <label className="field">File password <small>Often your date of birth or part of your PAN. It is used once and not stored.</small><input className="input" type="password" autoComplete="off" autoFocus value={password} onChange={e => setPassword(e.target.value)} /></label>}
+          <p className="error" role="alert">{read.error}</p>
+          <button className="btn btn--main" style={{ justifySelf: 'start' }} disabled={read.busy || !file}>{read.busy ? 'Reading the file' : 'Read statement'}</button>
+        </form>
+      </div>
+    )
   }
 
-  async function handlePasswordSubmit(e: FormEvent) {
-    e.preventDefault()
-    if (!pendingFile) return
-    if (!password.trim()) { setError('Please enter the password.'); return }
-    await uploadFile(pendingFile, password)
-  }
-
-  async function handleConfirm(e: FormEvent) {
-    e.preventDefault()
-    if (!categoryId) { setError('Please select a category.'); return }
-    setError('')
-    setLoading(true)
-    try {
-      const res = await api.post<{ imported: number }>('/import/confirm', {
-        rows: preview,
-        category_id: categoryId,
-      })
-      setStep('done')
-      addToast('success', `Imported ${res.imported} transactions`)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Import failed')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const expenseCategories = categories.filter(c => c.type === 'expense' || c.type === null)
-
+  const repeats = rows.filter(r => r.repeat).length
+  const out = kept.filter(r => r.type === 'expense').reduce((s, r) => s + r.amount, 0)
+  const unsorted = kept.filter(r => r.category_from === 'none').length
   return (
-    <div className="page-content">
-      <h1 className="page-title" style={{ marginBottom: '1.5rem' }}>Import Bank Statement</h1>
-
-      {step === 'upload' && (
-        <div className="card" style={{ maxWidth: 520 }}>
-          <p style={{ color: 'var(--color-muted)', marginBottom: '1rem', fontSize: '0.9rem' }}>
-            Upload a CSV, Excel, or PDF statement from your bank (SBI, HDFC, ICICI, Axis, Kotak, BOB, PNB or any standard format).
-            We'll preview the transactions before saving.
-          </p>
-
-          {!needsPassword ? (
-            <form onSubmit={handleUpload}>
-              <label className="form-label">
-                Statement file (CSV, XLSX, XLS, or PDF)
-                <input type="file" accept=".csv,.xlsx,.xls,.pdf" ref={fileRef} className="form-input" required />
-              </label>
-              <p style={{ color: 'var(--color-muted)', fontSize: '0.78rem', marginTop: '0.25rem' }}>
-                Max 5 MB. Password-protected files are supported.
-              </p>
-              {error && <p className="form-error">{error}</p>}
-              <button type="submit" className="btn-primary" disabled={loading} style={{ marginTop: '1rem' }}>
-                {loading ? 'Parsing…' : 'Preview'}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handlePasswordSubmit}>
-              <div style={{ background: 'var(--color-bg)', borderRadius: 8, padding: '1rem', marginBottom: '1rem' }}>
-                <p style={{ fontWeight: 600, marginBottom: '0.5rem' }}>🔒 This file is password-protected</p>
-                <p style={{ color: 'var(--color-muted)', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
-                  Enter the password to unlock <strong>{pendingFile?.name}</strong>
-                </p>
-                <label className="form-label">
-                  Password
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                    className="form-input"
-                    placeholder="Enter file password"
-                    autoFocus
-                    required
-                  />
-                </label>
-              </div>
-              {error && <p className="form-error">{error}</p>}
-              <div style={{ display: 'flex', gap: '0.75rem' }}>
-                <button type="submit" className="btn-primary" disabled={loading}>
-                  {loading ? 'Unlocking…' : 'Unlock & Preview'}
-                </button>
-                <button type="button" className="btn-secondary" onClick={() => {
-                  setNeedsPassword(false); setPendingFile(null); setPassword(''); setError('')
-                }}>
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-      )}
-
-      {step === 'preview' && (
-        <div>
-          <p style={{ color: 'var(--color-muted)', marginBottom: '1rem', fontSize: '0.9rem' }}>
-            Found <strong>{preview.length}</strong> transactions. Assign a category and confirm to save.
-          </p>
-          <form onSubmit={handleConfirm} style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-            <label className="form-label" style={{ flex: '0 0 auto' }}>
-              Assign category
-              <select
-                value={categoryId}
-                onChange={e => setCategoryId(Number(e.target.value))}
-                className="filter-input"
-                required
-              >
-                <option value="">Select…</option>
-                {expenseCategories.map(c => (
-                  <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
-                ))}
-              </select>
-            </label>
-            <button type="submit" className="btn-primary" disabled={loading}>
-              {loading ? 'Importing…' : `Import ${preview.length} transactions`}
-            </button>
-            <button type="button" className="btn-secondary" onClick={() => { setStep('upload'); setPreview([]) }}>
-              Cancel
-            </button>
-          </form>
-          {error && <p className="form-error">{error}</p>}
-
-          <div className="txn-list" style={{ maxHeight: 480, overflowY: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
-              <thead>
-                <tr style={{ background: 'var(--color-bg)' }}>
-                  <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left', color: 'var(--color-muted)', fontWeight: 500 }}>Date</th>
-                  <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left', color: 'var(--color-muted)', fontWeight: 500 }}>Type</th>
-                  <th style={{ padding: '0.5rem 0.75rem', textAlign: 'right', color: 'var(--color-muted)', fontWeight: 500 }}>Amount</th>
-                  <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left', color: 'var(--color-muted)', fontWeight: 500 }}>Note</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.map((row, i) => (
-                  <tr key={i} style={{ borderBottom: '1px solid var(--color-border)' }}>
-                    <td style={{ padding: '0.45rem 0.75rem' }}>{row.txn_date}</td>
-                    <td style={{ padding: '0.45rem 0.75rem', color: row.type === 'income' ? 'var(--income)' : 'var(--expense)' }}>
-                      {row.type}
-                    </td>
-                    <td style={{ padding: '0.45rem 0.75rem', textAlign: 'right', fontWeight: 600 }}>
-                      {row.amount.toLocaleString()}
-                    </td>
-                    <td style={{ padding: '0.45rem 0.75rem', color: 'var(--color-muted)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {row.note || '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {step === 'done' && (
-        <div className="card" style={{ maxWidth: 420, textAlign: 'center', padding: '2rem' }}>
-          <div style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>✓</div>
-          <h2 style={{ fontFamily: 'var(--font-display)', marginBottom: '0.5rem' }}>Import complete</h2>
-          <p style={{ color: 'var(--color-muted)', marginBottom: '1.5rem' }}>
-            Your transactions have been added. Head to Transactions to review them.
-          </p>
-          <button className="btn-primary" onClick={() => { setStep('upload'); setPreview([]) }}>
-            Import another file
-          </button>
-        </div>
-      )}
+    <div className="sheet">
+      <div className="sheet-head">
+        <h1>Check and add</h1>
+        <button className="link" onClick={() => setRows(null)}>Use another file</button>
+      </div>
+      <p className="lede">
+        {rows.length} payments found.{repeats > 0 && ` ${repeats} look like entries you already have, so they are not ticked.`}
+        {unsorted > 0 && ` ${unsorted} could not be sorted and are under Other.`} Change one payee’s category and the rest follow. Next time Fincura remembers.
+      </p>
+      <div className="row" style={{ margin: '8px 0' }}>
+        <button className="link" onClick={() => setRows(rs => rs!.map(r => ({ ...r, keep: true })))}>Tick all</button>
+        <button className="link" onClick={() => setRows(rs => rs!.map(r => ({ ...r, keep: false })))}>Untick all</button>
+      </div>
+      <ul className="list">
+        {rows.map((r, i) => (
+          <li key={i} className="import-row" style={{ opacity: r.keep ? 1 : 0.65 }}>
+            <input type="checkbox" checked={r.keep} aria-label={`Add ${r.note || 'payment'} of ${r.amount}`} onChange={e => change(i, { keep: e.target.checked })} />
+            <span className="i-date quiet">{dayShort(r.txn_date)}</span>
+            <input className="input i-note" style={{ minHeight: 40 }} value={r.note} maxLength={500} aria-label="What for" onChange={e => change(i, { note: e.target.value })} />
+            <select className="input i-cat" style={{ minHeight: 40 }} value={r.category_id} aria-label={`Category for ${r.note}`} onChange={e => change(i, { category_id: Number(e.target.value) })}>
+              {categories.filter(c => c.type === r.type || c.type === 'both').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <span className={'i-amt item-amt' + (r.type === 'income' ? ' up' : '')}>{r.type === 'income' ? '+' : ''}{formatCurrency(r.amount, currency)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="error" role="alert" style={{ marginTop: 12 }}>{store.error}</p>
+      <div className="row" style={{ marginTop: 16 }}>
+        <button className="btn btn--main" disabled={!kept.length || store.busy} onClick={confirm}>Add {kept.length} entries</button>
+        <span className="quiet">{money(out, currency)} of spending</span>
+      </div>
     </div>
   )
 }

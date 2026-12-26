@@ -1,262 +1,118 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { api } from '../api/client'
-import { useAuth } from '../context/AuthContext'
-import { useAppStore } from '../store/useAppStore'
+import Dialog from '../components/Dialog'
 import GoalCard from '../components/GoalCard'
+import { useAuth } from '../context/AuthContext'
+import { useLoad, useSave } from '../lib/hooks'
+import { todayISO } from '../lib/months'
+import { useAppStore } from '../store/useAppStore'
 import type { Goal } from '../types'
-import '../styles/goals.css'
+import { money } from '../types'
 
-const ICONS = ['◎', '🏠', '✈️', '🚗', '💍', '📚', '💻', '🏋️', '🎯', '💰', '🎓', '🌴']
-const COLORS = ['#1a472a', '#2e7d52', '#357abd', '#c17f24', '#8b5e83', '#c0392b', '#d97706', '#0891b2']
-
-const SCHEME_TYPES = [
-  'PPF (Public Provident Fund)',
-  'NPS (National Pension System)',
-  'ELSS Mutual Fund',
-  'Fixed Deposit (FD)',
-  'Recurring Deposit (RD)',
-  'Sukanya Samriddhi Yojana',
-  'NSC (National Savings Certificate)',
-  'Sovereign Gold Bond',
-  'Index Fund / ETF',
-  'Liquid Fund',
-  'Savings Account',
-  'Other',
-]
-
-const SCHEME_TIPS: Record<string, { returns: string; lock: string; tax: string; tip: string }> = {
-  'PPF (Public Provident Fund)':   { returns: '7.1% p.a.', lock: '15 years', tax: 'EEE (fully tax-free)', tip: 'Best for long-term, risk-free, tax-free savings.' },
-  'NPS (National Pension System)': { returns: '8–12% p.a.', lock: 'Till retirement', tax: '₹50K extra deduction u/s 80CCD(1B)', tip: 'Extra ₹50K deduction beyond 80C limit.' },
-  'ELSS Mutual Fund':              { returns: '12–15% p.a. (market-linked)', lock: '3 years', tax: '80C deduction up to ₹1.5L', tip: 'Shortest lock-in among 80C options; equity growth.' },
-  'Fixed Deposit (FD)':            { returns: '6.5–8.5% p.a.', lock: '7 days – 10 years', tax: 'Interest taxable as income', tip: 'Safe, predictable. Compare senior-citizen rates.' },
-  'Recurring Deposit (RD)':        { returns: '6–7.5% p.a.', lock: 'Flexible', tax: 'Interest taxable as income', tip: 'Great for building a habit with monthly deposits.' },
-  'Sukanya Samriddhi Yojana':      { returns: '8.2% p.a.', lock: 'Till girl turns 21', tax: 'EEE (fully tax-free)', tip: 'Highest guaranteed rate; only for girl children.' },
-  'NSC (National Savings Certificate)': { returns: '7.7% p.a.', lock: '5 years', tax: '80C + interest auto-reinvested (deductible)', tip: 'Good for conservative investors.' },
-  'Sovereign Gold Bond':           { returns: '2.5% p.a. + gold price gain', lock: '8 years (exit at 5)', tax: 'Capital gains tax-free at maturity', tip: 'Digital gold without storage risk.' },
-  'Index Fund / ETF':              { returns: '10–13% p.a. (historical)', lock: 'None (recommended 5+ years)', tax: 'LTCG 10% above ₹1L/year', tip: 'Low cost, market returns. Nifty50 / Sensex funds.' },
-  'Liquid Fund':                   { returns: '6.5–7.5% p.a.', lock: 'None (T+1 withdrawal)', tax: 'Gains taxed as per income slab', tip: 'Better than savings account for emergency fund.' },
-  'Savings Account':               { returns: '3–7% p.a.', lock: 'None', tax: '₹10K interest exempt u/s 80TTA', tip: 'Use high-interest accounts (DFB, IDFC, etc.).' },
-}
+const ICONS = ['🎯', '🏠', '✈️', '🛵', '🚗', '💍', '📚', '💻', '🎓', '🏥', '🪔', '👶']
+const PLACES = ['Savings account', 'Fixed deposit', 'Recurring deposit', 'PPF', 'NPS', 'Sukanya Samriddhi', 'NSC', 'Mutual fund', 'Gold', 'Chit fund', 'Cash', 'Other']
 
 export default function Goals() {
   const { user } = useAuth()
-  const addToast = useAppStore((s) => s.addToast)
-  const currency = user?.currency ?? 'INR'
-  const [goals, setGoals] = useState<Goal[]>([])
-  const [showForm, setShowForm] = useState(false)
-  const [editing, setEditing] = useState<Goal | null>(null)
-  const [depositGoal, setDepositGoal] = useState<Goal | null>(null)
-  const [depositAmt, setDepositAmt] = useState('')
-  const [depositErr, setDepositErr] = useState('')
-  const [name, setName] = useState('')
-  const [target, setTarget] = useState('')
-  const [saved, setSaved] = useState('0')
-  const [targetDate, setTargetDate] = useState('')
-  const [icon, setIcon] = useState('◎')
-  const [color, setColor] = useState('#1a472a')
-  const [schemeType, setSchemeType] = useState('')
-  const [institution, setInstitution] = useState('')
-  const [schemeNotes, setSchemeNotes] = useState('')
-  const [formErr, setFormErr] = useState('')
-  const [saving, setSaving] = useState(false)
-
-  function load() {
-    api.get<Goal[]>('/goals').then(setGoals)
-  }
-
-  useEffect(() => { load() }, [])
-
-  function openAdd() {
-    setEditing(null)
-    setName(''); setTarget(''); setSaved('0'); setTargetDate('')
-    setIcon('◎'); setColor('#1a472a')
-    setSchemeType(''); setInstitution(''); setSchemeNotes('')
-    setFormErr('')
-    setShowForm(true)
-  }
-
-  function openEdit(g: Goal) {
-    setEditing(g)
-    setName(g.name); setTarget(String(g.target_amount)); setSaved(String(g.saved_amount))
-    setTargetDate(g.target_date ?? ''); setIcon(g.icon); setColor(g.color)
-    setSchemeType(g.scheme_type ?? ''); setInstitution(g.institution ?? ''); setSchemeNotes(g.scheme_notes ?? '')
-    setFormErr('')
-    setShowForm(true)
-  }
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
-    setFormErr('')
-    setSaving(true)
-    try {
-      const schemePayload = {
-        scheme_type: schemeType || null,
-        institution: institution || null,
-        scheme_notes: schemeNotes || null,
-      }
-      if (editing) {
-        await api.put(`/goals/${editing.id}`, { name, target_amount: parseFloat(target), target_date: targetDate || null, icon, color, ...schemePayload })
-      } else {
-        await api.post('/goals', { name, target_amount: parseFloat(target), saved_amount: parseFloat(saved) || 0, target_date: targetDate || null, icon, color, ...schemePayload })
-      }
-      setShowForm(false)
-      load()
-    } catch (err) {
-      setFormErr(err instanceof Error ? err.message : 'Failed to save')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  async function handleDelete(id: number) {
-    if (!confirm('Delete this goal?')) return
-    await api.del(`/goals/${id}`)
-    load()
-  }
-
-  async function handleDeposit(e: FormEvent) {
-    e.preventDefault()
-    setDepositErr('')
-    if (!depositGoal) return
-    try {
-      await api.post(`/goals/${depositGoal.id}/deposit`, { amount: parseFloat(depositAmt) })
-      const amt = parseFloat(depositAmt)
-      setDepositGoal(null)
-      setDepositAmt('')
-      load()
-      addToast('success', `Deposited ₹${amt.toLocaleString()} — recorded as expense in Transactions`)
-    } catch (err) {
-      setDepositErr(err instanceof Error ? err.message : 'Failed to deposit')
-    }
-  }
-
-  const schemeTip = SCHEME_TIPS[schemeType]
+  const currency = user!.currency
+  const { data: goals, error } = useLoad<Goal[]>('/goals')
+  const { data: pace } = useLoad<{ id: number; estimated_completion: string | null }[]>(`/insights/goal-projections?today=${todayISO()}`)
+  const [form, setForm] = useState<{ goal?: Goal } | null>(null)
+  const [deposit, setDeposit] = useState<Goal | null>(null)
 
   return (
-    <div className="goals-page">
-      <div className="goals-header">
-        <h1 className="page-title">Savings Goals</h1>
-        <button className="btn-primary" onClick={openAdd}>+ New goal</button>
-      </div>
-
-      {goals.length === 0 ? (
-        <div className="empty-state">No savings goals yet. Create one to start tracking!</div>
-      ) : (
-        <div className="goals-grid">
-          {goals.map(g => (
-            <GoalCard
-              key={g.id}
-              goal={g}
-              currency={currency}
-              onDeposit={() => { setDepositGoal(g); setDepositAmt(''); setDepositErr('') }}
-              onEdit={() => openEdit(g)}
-              onDelete={() => handleDelete(g.id)}
-            />
-          ))}
-        </div>
-      )}
-
-      {showForm && (
-        <div className="modal-overlay" onClick={() => setShowForm(false)}>
-          <div className="modal-card modal-card--wide" onClick={e => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2 className="modal-title">{editing ? 'Edit goal' : 'New goal'}</h2>
-              <button className="modal-close" onClick={() => setShowForm(false)}>✕</button>
-            </div>
-            <form onSubmit={handleSubmit} className="txn-form">
-              <label className="form-label">
-                Goal name
-                <input type="text" value={name} onChange={e => setName(e.target.value)} className="form-input" required autoFocus placeholder="e.g. Emergency Fund" />
-              </label>
-              <label className="form-label">
-                Target amount
-                <input type="number" min="1" step="0.01" value={target} onChange={e => setTarget(e.target.value)} className="form-input" required placeholder="0" />
-              </label>
-              {!editing && (
-                <label className="form-label">
-                  Already saved <span className="form-hint">(optional)</span>
-                  <input type="number" min="0" step="0.01" value={saved} onChange={e => setSaved(e.target.value)} className="form-input" placeholder="0" />
-                </label>
-              )}
-              <label className="form-label">
-                Target date <span className="form-hint">(optional)</span>
-                <input type="date" value={targetDate} onChange={e => setTargetDate(e.target.value)} className="form-input" />
-              </label>
-
-              {/* Savings scheme section */}
-              <div className="scheme-section">
-                <p className="scheme-heading">Where will you save? <span className="form-hint">(optional)</span></p>
-                <label className="form-label">
-                  Scheme / instrument
-                  <select value={schemeType} onChange={e => setSchemeType(e.target.value)} className="form-input">
-                    <option value="">Select scheme…</option>
-                    {SCHEME_TYPES.map(s => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </label>
-
-                {schemeTip && (
-                  <div className="scheme-tip">
-                    <div className="scheme-tip-row"><span>📈 Returns</span><strong>{schemeTip.returns}</strong></div>
-                    <div className="scheme-tip-row"><span>🔒 Lock-in</span><strong>{schemeTip.lock}</strong></div>
-                    <div className="scheme-tip-row"><span>💸 Tax</span><strong>{schemeTip.tax}</strong></div>
-                    <p className="scheme-tip-note">{schemeTip.tip}</p>
-                  </div>
-                )}
-
-                <label className="form-label">
-                  Bank / institution <span className="form-hint">(optional)</span>
-                  <input type="text" value={institution} onChange={e => setInstitution(e.target.value)} className="form-input" placeholder="e.g. SBI, HDFC, Zerodha" />
-                </label>
-                <label className="form-label">
-                  Notes <span className="form-hint">(account number, folio, etc.)</span>
-                  <input type="text" value={schemeNotes} onChange={e => setSchemeNotes(e.target.value)} className="form-input" placeholder="e.g. PPF Account #XXXXX" />
-                </label>
-              </div>
-
-              <div className="form-label">
-                Icon
-                <div className="icon-picker">
-                  {ICONS.map(ic => (
-                    <button key={ic} type="button" className={`icon-btn ${icon === ic ? 'icon-btn--active' : ''}`} onClick={() => setIcon(ic)}>{ic}</button>
-                  ))}
-                </div>
-              </div>
-              <div className="form-label">
-                Color
-                <div className="color-picker">
-                  {COLORS.map(c => (
-                    <button key={c} type="button" className={`color-btn ${color === c ? 'color-btn--active' : ''}`} style={{ background: c }} onClick={() => setColor(c)} />
-                  ))}
-                </div>
-              </div>
-              {formErr && <p className="form-error">{formErr}</p>}
-              <button type="submit" disabled={saving} className="btn-primary btn-full">
-                {saving ? 'Saving…' : (editing ? 'Save changes' : 'Create goal')}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {depositGoal && (
-        <div className="modal-overlay" onClick={() => setDepositGoal(null)}>
-          <div className="modal-card modal-card--sm" onClick={e => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2 className="modal-title">Deposit to "{depositGoal.name}"</h2>
-              <button className="modal-close" onClick={() => setDepositGoal(null)}>✕</button>
-            </div>
-            <form onSubmit={handleDeposit} className="txn-form">
-              <label className="form-label">
-                Amount
-                <input type="number" min="1" step="0.01" value={depositAmt} onChange={e => setDepositAmt(e.target.value)} className="form-input" required autoFocus placeholder="0" />
-              </label>
-              <p className="form-hint">This will also add an expense transaction in the <strong>Savings</strong> category.</p>
-              {depositErr && <p className="form-error">{depositErr}</p>}
-              <button type="submit" className="btn-primary btn-full">Deposit</button>
-            </form>
-          </div>
-        </div>
-      )}
+    <div className="sheet">
+      <div className="sheet-head"><h1>Goals</h1><button className="btn btn--main" onClick={() => setForm({})}>Add goal</button></div>
+      {error && <p className="empty">{error}</p>}
+      {goals?.length === 0 && <p className="empty">What are you saving for? Add a trip, a scooter or an emergency fund, and see how much to put away each month.</p>}
+      <ul className="budget-list">
+        {goals?.map(g => (
+          <GoalCard key={g.id} goal={g} currency={currency} pace={pace?.find(p => p.id === g.id)?.estimated_completion ?? undefined}
+            onEdit={() => setForm({ goal: g })} onDeposit={() => setDeposit(g)} />
+        ))}
+      </ul>
+      {form && <GoalForm goal={form.goal} onClose={() => setForm(null)} />}
+      {deposit && <Deposit goal={deposit} currency={currency} onClose={() => setDeposit(null)} />}
     </div>
+  )
+}
+
+function GoalForm({ goal: g, onClose }: { goal?: Goal; onClose: () => void }) {
+  const { changed, addToast } = useAppStore()
+  const [name, setName] = useState(g?.name ?? '')
+  const [target, setTarget] = useState(g ? String(g.target_amount) : '')
+  const [saved, setSaved] = useState('')
+  const [date, setDate] = useState(g?.target_date ?? '')
+  const [icon, setIcon] = useState(g?.icon ?? '🎯')
+  const [place, setPlace] = useState(g?.scheme_type ?? '')
+  const [bank, setBank] = useState(g?.institution ?? '')
+  const { busy, error, setError, save } = useSave()
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!name.trim()) return setError('Give the goal a name.')
+    if (!(Number(target) > 0)) return setError('Enter how much you need.')
+    const body = { name: name.trim(), target_amount: Number(target), target_date: date || null, icon, scheme_type: place || null, institution: bank.trim() || null }
+    if (await save(() => g ? api.put(`/goals/${g.id}`, body) : api.post('/goals', { ...body, saved_amount: Number(saved) || 0 }))) {
+      onClose(); changed(); addToast('success', g ? 'Changes saved' : 'Goal added')
+    }
+  }
+  async function remove() {
+    if (confirm(`Delete ${g!.name}? Money you already put in stays in your entries.`) && await save(() => api.del(`/goals/${g!.id}`))) {
+      onClose(); changed(); addToast('success', 'Goal deleted')
+    }
+  }
+
+  return (
+    <Dialog title={g ? 'Edit goal' : 'Add a goal'} onClose={onClose}>
+      <form className="form" onSubmit={submit} noValidate>
+        <label className="field">Saving for<input className="input" data-first autoFocus={!g} value={name} maxLength={100} onChange={e => setName(e.target.value)} placeholder="Goa trip" /></label>
+        <div className="chips" role="group" aria-label="Picture">
+          {ICONS.map(i => <button key={i} type="button" className="chip" aria-pressed={i === icon} onClick={() => setIcon(i)}>{i}</button>)}
+        </div>
+        <div className="form form--two">
+          <label className="field">Amount needed<input className="input" type="number" inputMode="decimal" min="0" value={target} onChange={e => setTarget(e.target.value)} placeholder="40000" /></label>
+          {!g && <label className="field">Saved already<input className="input" type="number" inputMode="decimal" min="0" value={saved} onChange={e => setSaved(e.target.value)} placeholder="0" /></label>}
+          <label className="field">By when<input className="input" type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+          <label className="field">Where you keep it
+            <select className="input" value={place} onChange={e => setPlace(e.target.value)}>
+              <option value="">Not decided</option>
+              {[...new Set([...PLACES, ...(place ? [place] : [])])].map(p => <option key={p}>{p}</option>)}
+            </select>
+          </label>
+          <label className="field">Bank or app<input className="input" value={bank} maxLength={200} onChange={e => setBank(e.target.value)} placeholder="SBI" /></label>
+        </div>
+        <p className="error" role="alert">{error}</p>
+        <button className="btn btn--main btn--wide" disabled={busy}>{g ? 'Save changes' : 'Add goal'}</button>
+        {g && <button type="button" className="btn btn--danger btn--wide" onClick={remove}>Delete goal</button>}
+      </form>
+    </Dialog>
+  )
+}
+
+function Deposit({ goal: g, currency, onClose }: { goal: Goal; currency: string; onClose: () => void }) {
+  const { changed, addToast } = useAppStore()
+  const [amount, setAmount] = useState('')
+  const { busy, error, setError, save } = useSave()
+  const left = g.target_amount - g.saved_amount
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!(Number(amount) > 0)) return setError('Enter an amount above 0.')
+    if (Number(amount) > left) return setError(`Only ${money(left, currency)} is left for this goal.`)
+    if (await save(() => api.post(`/goals/${g.id}/deposit`, { amount: Number(amount), on: todayISO() }))) {
+      onClose(); changed(); addToast('success', `${money(Number(amount), currency)} put into ${g.name}`)
+    }
+  }
+  return (
+    <Dialog title={`Put money into ${g.name}`} onClose={onClose}>
+      <form className="form" onSubmit={submit} noValidate>
+        <label className="field">Amount <small>This also adds an expense under Savings, so your daily amount stays right.</small>
+          <input className="input input--money" type="number" inputMode="decimal" min="0" step="0.01" autoFocus data-first value={amount} onChange={e => setAmount(e.target.value)} placeholder="0" />
+        </label>
+        <p className="error" role="alert">{error}</p>
+        <button className="btn btn--main btn--wide" disabled={busy}>Put money in</button>
+      </form>
+    </Dialog>
   )
 }

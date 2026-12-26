@@ -37,11 +37,10 @@ export default function InstallBanner() {
   }
 
   return (
-    <div className="install-banner">
-      <span className="install-banner-icon">📲</span>
-      <span className="install-banner-text">Add Fincura to your home screen</span>
-      <button className="install-banner-btn" onClick={install}>Install</button>
-      <button className="install-banner-close" onClick={dismiss} aria-label="Dismiss">✕</button>
+    <div className="notice">
+      <span>Keep Fincura on your home screen.</span>
+      <button className="link" onClick={install}>Install</button>
+      <button className="link" onClick={dismiss}>Not now</button>
     </div>
   )
 }

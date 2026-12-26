@@ -1,81 +1,34 @@
+import { monthYear, parseDay } from '../lib/months'
 import type { Goal } from '../types'
-import { formatCurrency } from '../types'
+import { money } from '../types'
 
-interface Props {
-  goal: Goal
-  currency: string
-  onDeposit: () => void
-  onEdit: () => void
-  onDelete: () => void
-}
+interface Props { goal: Goal; currency: string; pace?: string; onDeposit: () => void; onEdit: () => void }
 
-export default function GoalCard({ goal, currency, onDeposit, onEdit, onDelete }: Props) {
-  const pct = goal.target_amount > 0 ? Math.min((goal.saved_amount / goal.target_amount) * 100, 100) : 0
-  const remaining = goal.target_amount - goal.saved_amount
-  const daysLeft = goal.target_date
-    ? Math.ceil((new Date(goal.target_date).getTime() - Date.now()) / 86400000)
-    : null
+export default function GoalCard({ goal: g, currency, pace, onDeposit, onEdit }: Props) {
+  const pct = Math.min((g.saved_amount / g.target_amount) * 100, 100)
+  const left = g.target_amount - g.saved_amount
+  const now = new Date()
+  const due = g.target_date ? parseDay(g.target_date) : null
+  const months = due ? (due.getFullYear() - now.getFullYear()) * 12 + due.getMonth() - now.getMonth() : 0
+  const done = left <= 0
 
   return (
-    <div className={`goal-card goal-card--${goal.status}`}>
-      <div className="goal-card-top">
-        <div className="goal-icon" style={{ background: goal.color + '22', color: goal.color }}>
-          {goal.icon}
-        </div>
-        <div className="goal-info">
-          <span className="goal-name">{goal.name}</span>
-          {goal.status !== 'active' && (
-            <span className={`goal-status-badge goal-status-badge--${goal.status}`}>
-              {goal.status}
-            </span>
-          )}
-        </div>
-        <div className="goal-actions">
-          <button className="txn-action-btn" onClick={onEdit} title="Edit">✎</button>
-          <button className="txn-action-btn txn-action-btn--del" onClick={onDelete} title="Delete">✕</button>
-        </div>
+    <li className="budget">
+      <div className="budget-top">
+        <h2>{g.icon} {g.name}</h2>
+        <button className="link" onClick={onEdit} aria-label={`Edit ${g.name}`}>Edit</button>
       </div>
-
-      <div className="goal-progress-track">
-        <div className="goal-progress-fill" style={{ width: `${pct}%`, background: goal.color }} />
-      </div>
-
-      <div className="goal-stats">
-        <div className="goal-stat">
-          <span className="goal-stat-val" style={{ color: goal.color }}>{formatCurrency(goal.saved_amount, currency)}</span>
-          <span className="goal-stat-label">saved</span>
-        </div>
-        <div className="goal-stat goal-stat--center">
-          <span className="goal-stat-val">{Math.round(pct)}%</span>
-          <span className="goal-stat-label">complete</span>
-        </div>
-        <div className="goal-stat goal-stat--right">
-          <span className="goal-stat-val">{formatCurrency(goal.target_amount, currency)}</span>
-          <span className="goal-stat-label">target</span>
-        </div>
-      </div>
-
-      {remaining > 0 && (
-        <div className="goal-footer">
-          <span className="goal-remaining">{formatCurrency(remaining, currency)} to go</span>
-          {daysLeft !== null && (
-            <span className={`goal-days ${daysLeft < 0 ? 'goal-days--overdue' : ''}`}>
-              {daysLeft < 0 ? `${Math.abs(daysLeft)}d overdue` : `${daysLeft}d left`}
-            </span>
-          )}
-        </div>
-      )}
-
-      {(goal.scheme_type || goal.institution) && (
-        <div className="goal-scheme-row">
-          {goal.scheme_type && <span className="goal-scheme-badge">{goal.scheme_type}</span>}
-          {goal.institution && <span className="goal-scheme-inst">@ {goal.institution}</span>}
-        </div>
-      )}
-
-      {goal.status === 'active' && (
-        <button className="goal-deposit-btn" onClick={onDeposit}>+ Deposit</button>
-      )}
-    </div>
+      <span className="bar" role="img" aria-label={`${Math.round(pct)}% saved`} style={{ margin: '8px 0' }}><i style={{ width: `${pct}%` }} /></span>
+      <p><b>{money(g.saved_amount, currency)}</b> of {money(g.target_amount, currency)}</p>
+      <p className="quiet">
+        {done ? 'Done. Well saved.'
+          : due && due < now ? `The date has passed, with ${money(left, currency)} to go.`
+          : due ? `Save ${money(left / Math.max(months, 1), currency)} a month to get there by ${monthYear(g.target_date!.slice(0, 7))}.`
+          : pace ? `At your recent pace you get there around ${monthYear(pace)}.`
+          : `${money(left, currency)} to go.`}
+        {(g.scheme_type || g.institution) && <><br />Kept in {[g.scheme_type, g.institution].filter(Boolean).join(', ')}</>}
+      </p>
+      {!done && <button className="btn btn--line" style={{ marginTop: 10 }} onClick={onDeposit}>Put money in</button>}
+    </li>
   )
 }

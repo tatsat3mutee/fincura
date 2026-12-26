@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
-  <!-- Safe area background for maskable -->
-  <rect width="192" height="192" fill="#1a472a" rx="48"/>
-  <!-- Shield -->
-  <path d="M96 24 L160 52 Q166 55 166 61 L166 96 Q166 140 96 172 Q26 140 26 96 L26 61 Q26 55 32 52 Z" fill="#2e7d52"/>
-  <!-- Inner shield -->
-  <path d="M96 36 L150 59 Q154 61 154 65 L154 96 Q154 133 96 160 Q38 133 38 96 L38 65 Q38 61 42 59 Z" fill="#3d9c6a"/>
-  <!-- ₹ symbol -->
-  <text x="96" y="116" text-anchor="middle" font-family="DM Sans, Arial, sans-serif" font-weight="700" font-size="80" fill="white">₹</text>
-  <!-- Growth arrow -->
-  <path d="M126 55 L142 40 L142 55" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="0.85"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#5b96ff"/><stop offset="1" stop-color="#1f5ce6"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="2"/><path transform="translate(32 32) scale(1) translate(-32 -32)" d="M21 17h22M21 26.5h22M21 17h7c13 0 13 18.5 0 18.5h-7L37 50" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>

@@ -1,50 +1,11 @@
-/**
- * Shared Fincura logo — a shield shape with ₹ symbol,
- * representing "protecting/growing your money".
- */
+/** The rupee on a calendar page. public/icons holds the same drawing. */
 export default function FincuraLogo({ size = 24 }: { size?: number }) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 40 44"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      style={{ flexShrink: 0 }}
-      aria-label="Fincura logo"
-    >
-      {/* Shield shape */}
-      <path
-        d="M20 2 L36 10 Q38 11 38 13 L38 22 Q38 32 20 42 Q2 32 2 22 L2 13 Q2 11 4 10 Z"
-        fill="#1a472a"
-      />
-      {/* Inner glow */}
-      <path
-        d="M20 6 L33 12.5 Q34 13 34 14.5 L34 22 Q34 30 20 38 Q6 30 6 22 L6 14.5 Q6 13 7 12.5 Z"
-        fill="#2e7d52"
-      />
-      {/* ₹ symbol */}
-      <text
-        x="20"
-        y="27"
-        textAnchor="middle"
-        fontFamily="DM Sans, Arial, sans-serif"
-        fontWeight="700"
-        fontSize="18"
-        fill="white"
-      >
-        ₹
-      </text>
-      {/* Growth arrow accent */}
-      <path
-        d="M27 14 L31 10 L31 14"
-        stroke="white"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-        opacity="0.85"
-      />
+    <svg width={size} height={size} viewBox="0 0 64 64" style={{ flexShrink: 0 }} aria-hidden="true">
+      <defs><linearGradient id="fincura-mark" x2="0" y2="1"><stop stopColor="#5b96ff" /><stop offset="1" stopColor="#1f5ce6" /></linearGradient></defs>
+      <rect width="64" height="64" rx="16" fill="url(#fincura-mark)" />
+      <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="#fff" strokeOpacity=".25" strokeWidth="2" />
+      <path d="M21 17h22M21 26.5h22M21 17h7c13 0 13 18.5 0 18.5h-7L37 50" fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

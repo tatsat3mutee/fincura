@@ -48,12 +48,26 @@ async function attemptTokenRefresh(): Promise<boolean> {
 // ── Core request function ─────────────────────────────────────────────────────
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'
 
-async function request<T>(method: Method, path: string, body?: unknown, retries = 3): Promise<T> {
+/** FastAPI sends a string for its own errors and a list for validation errors. */
+async function errorText(res: Response): Promise<string> {
+  const { detail } = await res.json().catch(() => ({ detail: '' }))
+  if (Array.isArray(detail)) return String(detail[0]?.msg ?? 'Check the form').replace(/^Value error, /, '')
+  if (res.status === 429) return 'Too many tries. Wait a minute and try again.'
+  return detail || 'Something went wrong. Try again.'
+}
+
+const OFFLINE = 'Could not reach Fincura. Check your connection and try again.'
+
+async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
   const makeHeaders = (): Record<string, string> => {
     const h: Record<string, string> = { 'Content-Type': 'application/json' }
     if (_accessToken) h['Authorization'] = `Bearer ${_accessToken}`
     return h
   }
+
+  // Only reads are retried: repeating a POST after a lost reply could add the same expense twice
+  const retries = method === 'GET' ? 3 : 0
+  let refreshed = false
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     let res: Response
@@ -64,33 +78,28 @@ async function request<T>(method: Method, path: string, body?: unknown, retries 
         credentials: 'include', // needed for cookie on refresh path
         body: body !== undefined ? JSON.stringify(body) : undefined,
       })
-    } catch (networkErr) {
-      // Pure network failure — retry with backoff
+    } catch {
       if (attempt < retries) {
         await new Promise(r => setTimeout(r, 1000 * Math.pow(2, attempt)))
         continue
       }
-      throw networkErr
+      throw new Error(OFFLINE)
     }
 
-    // On 401: try silent refresh once, then retry the original request
-    if (res.status === 401 && attempt === 0) {
-      const refreshed = await attemptTokenRefresh()
-      if (refreshed) continue // retry with new token
-      // Refresh failed — redirect to login
+    // Expired access token: refresh once and repeat. Sign-in itself also answers 401, for a wrong password.
+    if (res.status === 401 && !refreshed && !/^\/auth\/(login|register|refresh)/.test(path)) {
+      refreshed = await attemptTokenRefresh()
+      if (refreshed) { attempt--; continue }
       window.location.href = '/login'
       throw new Error('Session expired')
     }
 
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: res.statusText }))
-      const msg = err.detail ?? 'Request failed'
-      // 5xx → retry; 4xx → throw immediately
       if (res.status >= 500 && attempt < retries) {
         await new Promise(r => setTimeout(r, 1000 * Math.pow(2, attempt)))
         continue
       }
-      throw new Error(msg)
+      throw new Error(await errorText(res))
     }
 
     if (res.status === 204 || res.status === 205) return undefined as T
@@ -115,6 +124,22 @@ export async function pingBackend(timeoutMs = 60_000): Promise<boolean> {
   return false
 }
 
+/** For bodies and replies that are not JSON. */
+async function authorised(path: string, init: RequestInit): Promise<Response> {
+  const send = () => fetch(`${BASE}${path}`, {
+    ...init, credentials: 'include', headers: { Authorization: `Bearer ${_accessToken ?? ''}` },
+  }).catch(() => { throw new Error(OFFLINE) })
+  let res = await send()
+  if (res.status === 401) {
+    if (!(await attemptTokenRefresh())) { window.location.href = '/login'; throw new Error('Session expired') }
+    res = await send()
+  }
+  if (!res.ok) throw new Error(await errorText(res))
+  return res
+}
+
+export const googleSignInUrl = `${BASE}/auth/google`
+
 export { attemptTokenRefresh }
 
 export const api = {
@@ -126,25 +151,18 @@ export const api = {
 
   /** Upload a FormData payload (e.g. file uploads). Does NOT set Content-Type header. */
   postForm: async <T>(path: string, form: FormData): Promise<T> => {
-    const headers: Record<string, string> = {}
-    if (_accessToken) headers['Authorization'] = `Bearer ${_accessToken}`
-    const res = await fetch(`${BASE}${path}`, {
-      method: 'POST',
-      headers,
-      credentials: 'include',
-      body: form,
-    })
-    if (res.status === 401) {
-      const refreshed = await attemptTokenRefresh()
-      if (refreshed) return api.postForm<T>(path, form)
-      window.location.href = '/login'
-      throw new Error('Session expired')
-    }
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: res.statusText }))
-      throw new Error(err.detail ?? 'Upload failed')
-    }
+    const res = await authorised(path, { method: 'POST', body: form })
     return res.json() as Promise<T>
   },
-}
 
+  /** Fetch a file and hand it to the browser to save. */
+  download: async (path: string, filename: string): Promise<void> => {
+    const res = await authorised(path, {})
+    const url = URL.createObjectURL(await res.blob())
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  },
+}

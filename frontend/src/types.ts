@@ -5,7 +5,13 @@ export interface User {
   currency: string
   created_at: string
   email_verified: boolean
+  month_start_day: number
+  upi_id: string | null
+  has_password: boolean
+  needs_consent: boolean
 }
+
+export type Scope = 'mine' | 'home'
 
 export interface Transaction {
   id: number
@@ -21,9 +27,7 @@ export interface Transaction {
   category_name: string
   category_icon: string
   category_color: string
-  is_recurring: boolean
-  recurrence_rule: string | null
-  recurrence_end_date: string | null
+  added_by: string
 }
 
 export interface Category {
@@ -32,12 +36,6 @@ export interface Category {
   icon: string
   color: string
   type: 'expense' | 'income' | 'both'
-}
-
-export interface MonthlySummary {
-  income: number
-  expense: number
-  net: number
 }
 
 export interface MonthlyTrendData {
@@ -51,11 +49,6 @@ export interface CategoryBreakdown {
   amounts: number[]
   colors: string[]
   icons: string[]
-}
-
-export interface DailySpend {
-  labels: string[]
-  amounts: number[]
 }
 
 export interface Budget {
@@ -100,7 +93,8 @@ export interface Household {
   invite_code: string
   created_by: number
   created_at: string
-  role: string
+  role: 'owner' | 'member'
+  month_start_day: number
   members: HouseholdMember[]
 }
 
@@ -111,16 +105,12 @@ export interface UserStats {
 }
 
 export function formatCurrency(amount: number, currency = 'INR'): string {
-  return new Intl.NumberFormat('en-IN', {
+  return new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : undefined, {
     style: 'currency',
     currency,
-    minimumFractionDigits: 0,
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(amount)
-}
-
-export function todayISO(): string {
-  return new Date().toISOString().slice(0, 10)
 }
 
 export interface SplitMember {
@@ -138,8 +128,70 @@ export interface Split {
   members: SplitMember[]
 }
 
-
-export function currentMonth(): string {
-  return new Date().toISOString().slice(0, 7)
+export interface BillDue {
+  bill_id: number
+  name: string
+  due_date: string
+  amount: number
+  category_name: string
+  category_icon: string
+  paid: boolean
+  paid_on: string | null
+  overdue: boolean
 }
 
+export interface Bill {
+  id: number
+  name: string
+  amount: number
+  category_id: number
+  every_months: 1 | 2 | 3 | 6 | 12
+  first_due: string
+  last_due: string | null
+  visibility: 'personal' | 'shared'
+  category_name: string
+  category_icon: string
+  category_color: string
+}
+
+export interface CalendarDay { date: string; spent: number; income: number; by: Record<string, number> }
+
+/** One salary month as the server worked it out. Every screen that shows "left" uses this. */
+export interface MonthSheet {
+  scope: Scope
+  month: string
+  this_month: string
+  start_day: number
+  start: string
+  end: string
+  today: string
+  days: CalendarDay[]
+  income: number
+  planned_income: number | null
+  spent: number
+  limit: number | null
+  left: number | null
+  bills_due: number
+  days_left: number
+  per_day: number | null
+  bills: BillDue[]
+  people: { id: number; name: string; spent: number }[]
+  household_name: string | null
+}
+
+export interface ImportRow {
+  txn_date: string
+  type: 'expense' | 'income'
+  amount: number
+  note: string
+  category_id: number
+  category_from: 'you' | 'name' | 'none'
+  repeat: boolean
+}
+
+/** Whole rupees, for places where paise only add noise. */
+export function money(amount: number, currency = 'INR'): string {
+  return new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : undefined, {
+    style: 'currency', currency, maximumFractionDigits: 0,
+  }).format(Math.round(amount))
+}

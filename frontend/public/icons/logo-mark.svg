@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 44">
-  <path d="M20 2 L36 10 Q38 11 38 13 L38 22 Q38 32 20 42 Q2 32 2 22 L2 13 Q2 11 4 10 Z" fill="#1a472a"/>
-  <path d="M20 6 L33 12.5 Q34 13 34 14.5 L34 22 Q34 30 20 38 Q6 30 6 22 L6 14.5 Q6 13 7 12.5 Z" fill="#2e7d52"/>
-  <text x="20" y="27" text-anchor="middle" font-family="DM Sans, Arial, sans-serif" font-weight="700" font-size="18" fill="white">₹</text>
-  <path d="M27 14 L31 10 L31 14" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="0.85"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#5b96ff"/><stop offset="1" stop-color="#1f5ce6"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#g)"/><rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="2"/><path transform="translate(32 32) scale(1) translate(-32 -32)" d="M21 17h22M21 26.5h22M21 17h7c13 0 13 18.5 0 18.5h-7L37 50" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>

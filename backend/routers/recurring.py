@@ -27,7 +27,7 @@ async def detect_recurring(today: date = Depends(user_today), current_user=Depen
 
     candidates = []
     for (cat_id, amount, note), txns in groups.items():
-        if len(txns) < 2 or note in known:
+        if len(txns) < 3 or note in known:
             continue
         dates = sorted(datetime.fromisoformat(t["txn_date"]) for t in txns)
         gaps = [(dates[i + 1] - dates[i]).days for i in range(len(dates) - 1)]

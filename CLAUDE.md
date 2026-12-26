@@ -27,7 +27,9 @@ npm run dev
 
 # Tests
 cd backend && pytest
-cd frontend && npx tsc --noEmit
+cd frontend && npm test && npm run build     # build type-checks first
+# Same backend tests on Postgres, which production uses:
+# TEST_DATABASE_URL=postgresql://user:pass@localhost/test_db pytest
 ```
 
 ---
@@ -48,13 +50,15 @@ cd frontend && npx tsc --noEmit
 
 ### Frontend (`frontend/src/`)
 
-**API calls** go through `api/client.ts` exclusively: it attaches the JWT from `localStorage` and handles 401 redirects. Never call `fetch` directly from components.
+**API calls** go through `api/client.ts` exclusively: it keeps the access token in memory, renews it from the httpOnly refresh cookie, and handles 401 redirects. Never call `fetch` directly from components.
 
 **Auth state** lives in `context/AuthContext.tsx`. Components use `useAuth()` to get the current user or call `login()`/`logout()`. Route protection is handled by `PrivateRoute` in `App.tsx`.
 
 **Pages** (`pages/`) are responsible for data fetching and layout. **Components** (`components/`) are pure UI: they receive props, emit callbacks.
 
-**Charts** use Recharts. The three chart components in `components/charts/` each fetch their own data from `/api/charts/*` endpoints.
+**Months** start on the user's payday (`users.month_start_day`), or on the household's own day in the Home view. Never assume the 1st: use `lib/months.ts` here and the month helpers in the backend. The browser sends its own date as `today`.
+
+**Charts:** the calendar (`components/Calendar.tsx`) is the main one. `components/charts/MonthlyTrendChart.tsx` uses Recharts and is loaded only on the Reports page.
 
 ---
 
@@ -62,21 +66,27 @@ cd frontend && npx tsc --noEmit
 
 - **Ownership checks:** Every `SELECT/UPDATE/DELETE` on `transactions`, `budgets`, `savings_goals` must include `AND user_id = ?`. The household equivalent uses `AND household_id = ?` after verifying membership.
 - **No ORM.** SQLAlchemy, Tortoise, etc. are not used. Raw `aiosqlite` only.
-- **No Redux/Zustand.** React Context + local `useState` is sufficient.
+- **Shared UI state** (month, Mine/Home, messages) is in the small zustand store `store/useAppStore.ts`. Sign-in is in React Context. No Redux.
 - **CSS modules are not used.** Page-specific CSS files in `frontend/src/styles/` are imported directly. Shared design tokens live in `global.css`.
-- **JWT token expiry is 7 days.** Do not shorten without updating the frontend refresh strategy.
+- **Access tokens last 15 minutes; the refresh cookie keeps people signed in.** Change them together.
+- **Database changes** must work on SQLite and Postgres, and on an existing database. CI runs the tests on both.
 
 ---
 
 ## Design system
 
-Fonts: **DM Serif Display** (headings, amounts) · **DM Sans** (body, labels)
+The look follows Manu Arora's work (manuarora.in, ui.aceternity.com): off-white page, white cards with a hairline shadow, dotted dividers, glossy blue buttons, small glossy icon tiles, and a framed tray round the calendar. Dark mode is true black with charcoal cards.
 
-Key CSS variables:
+Font: **DM Sans** for everything, 600 weight and tight letter spacing for headings and amounts. It is bundled (`@fontsource-variable/dm-sans`), not loaded from Google.
+
+All tokens are in `frontend/src/styles/global.css`, with a dark set under `[data-theme='dark']`. Use the tokens, never hard-coded colours. Each colour has one job:
+
 ```css
---income: #2e7d52       --income-light: #e8f5ee
---expense: #c0392b      --expense-light: #fdecea
---accent: #1a472a       (primary brand green, CTAs, focus rings)
+--accent: #2563eb       actions, selected day, today (buttons use --gloss)
+--spend: #ea580c        spending (bars use --spend-fill)
+--income: #2e7d52       income, and budgets that are fine
+--expense: #c0392b      overdue, over budget, errors, delete
+--p0..--p5 / --t0..--t5 household members, as fills / as text
 ```
 
 Budget progress bar colours: green below 75% · amber 75–99% · red at 100%+.
@@ -87,8 +97,8 @@ Budget progress bar colours: green below 75% · amber 75–99% · red at 100%+.
 
 SQLite file: `backend/fincura.db` (created on first run, gitignored).
 
-7 tables in dependency order: `users → households → household_members → categories → transactions → budgets → savings_goals`.
+Main tables in dependency order: `users → households → household_members → categories → transactions → budgets → savings_goals`, plus `income_plans`, `bills`, `bill_payments`, `splits`, `split_members` and `referral_codes`.
 
-`categories` rows with `system_default = 1` and `user_id = NULL` are the 15 seeded defaults shared by all users. Custom user categories have `user_id` set.
+`categories` rows with `system_default = 1` and `user_id = NULL` are the seeded defaults shared by all users. Custom user categories have `user_id` set.
 
 `transactions.visibility` is either `'personal'` (default) or `'shared'`. Shared transactions also have `household_id` set and are visible to all household members.

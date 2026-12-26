@@ -45,6 +45,10 @@ services:
         value: https://fincura-api.onrender.com
       - key: VITE_SENTRY_DSN
         sync: false
+      - key: VITE_CONTACT_EMAIL     # shown in the privacy notice and terms
+        sync: false
+      - key: VITE_OPERATOR_NAME     # the person or company responsible for the data
+        sync: false
     headers:
       - path: /*
         name: Cache-Control

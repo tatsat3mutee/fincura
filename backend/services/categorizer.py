@@ -46,6 +46,24 @@ _INCOME_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
     ("Investment Returns", ("interest", "int.pd", "int pd", "dividend", "redemption", "int.credit")),
 ]
 
+# Words people type themselves. Kept apart so that bank text is not matched against them.
+_EVERYDAY: list[tuple[str, tuple[str, ...]]] = [
+    ("Groceries", ("milk", "doodh", "sabzi", "sabji", "veggies", "fruit", "atta", "rice", "eggs", "bread", "ration",
+                   "grocery", "groceries", "oil")),
+    ("Food & Drink", ("tea", "lunch", "dinner", "breakfast", "snack", "nashta", "samosa", "dosa", "momo", "beer",
+                      "ice cream", "tiffin")),
+    ("Transport", ("cab", "taxi", "bus", "rickshaw", "riksha", "toll", "ola")),
+    ("Travel", ("train", "flight")),
+    ("Housing & Bills", ("maid", "bai", "cook", "driver", "bijli", "wifi", "mobile bill", "phone bill", "dhobi")),
+    ("Health", ("doctor", "dawai", "tablet", "blood test")),
+    ("Entertainment", ("movie", "game", "concert")),
+    ("Shopping", ("clothes", "shoes", "kurta", "saree")),
+    ("Personal Care", ("haircut", "facial")),
+    ("Family", ("mummy", "papa", "parents", "kids", "ghar bheja")),
+    ("Gifts & Donations", ("gift", "shagun", "mandir")),
+    ("EMI & Loans", ("instalment", "installment")),
+]
+
 _JUNK = {
     "upi", "dr", "cr", "p2m", "p2a", "neft", "imps", "rtgs", "pos", "ach", "nach", "ecom", "vps", "mb", "ib",
     "payment", "paid", "pay", "to", "by", "from", "via", "transfer", "debit", "credit", "ref", "no", "na",
@@ -84,6 +102,17 @@ def _find(text: str, table) -> str | None:
             if (" " + word.strip() + " " in padded) if len(word.strip()) <= 4 else (word in padded):
                 return category
     return None
+
+
+def suggest_one(note: str, kind: str, categories: list[dict], history: list[dict]) -> dict:
+    """The category for a line the person typed, such as 'auto to station'."""
+    row = suggest([{"txn_date": "", "type": kind, "amount": 0, "note": note}], categories, history, {})[0]
+    if row["category_from"] == "none" and kind == "expense":
+        name = _find(note, _EVERYDAY)
+        match = next((c["id"] for c in categories if c["name"] == name), None)
+        if match:
+            return {"category_id": match, "category_from": "name"}
+    return {"category_id": row["category_id"], "category_from": row["category_from"]}
 
 
 def suggest(rows: list[dict], categories: list[dict], history: list[dict], existing: dict) -> list[dict]:
