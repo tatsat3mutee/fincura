@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Fincura wall calendar</title>
+<meta name="claude:search" content="Interactive mockup of a budgeting app whose dashboard is an Indian wall calendar on a green wall. Move the payday slider to re-lay the month, switch between Mine and Home, tap a day to see and share its entries, and add an expense. Also: salary-day budget prototype, household expense tracker mockup, calendar dashboard.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--wall:light-dark(#1a472a,#0d2617);--onwall:#fff;--soft:#c9dccf;
+--paper:light-dark(#fff,#19211c);--ink:light-dark(#1c1c1c,#f0f2ee);--pencil:light-dark(#666b68,#a3aba5);--rule:light-dark(#d9dedb,#36423a);
+--red:light-dark(#c0392b,#ff8b7c);--gold:#f5ac1b;
+--priya:light-dark(#a3195b,#f283b6);--arjun:light-dark(#1d4f9c,#85b5f8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--wall);color:var(--onwall);font:16px/1.5 'DM Sans',system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h1,h2,.n{font-family:'DM Serif Display',Georgia,serif;font-weight:400}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.wrap{max-width:1240px;margin:auto;padding:16px clamp(12px,3vw,32px) 56px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+header b{font:400 26px 'DM Serif Display',Georgia,serif}
+.seg{display:inline-flex;border:1.5px solid currentColor;border-radius:99px;padding:3px}
+.seg button{border:0;background:none;border-radius:99px;min-height:44px;padding:0 22px;font-weight:600}
+.seg [aria-pressed=true]{background:#fff;color:#1a472a}
+main{grid-template-rows:auto 1fr;display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:clamp(24px,3.5vw,52px);align-items:start}
+.hang{display:block;width:180px;height:58px;margin:4px auto -4px}
+.tin{height:20px;border-radius:3px;background:linear-gradient(#eef1ef,#a9b3ad 45%,#dfe4e1 60%,#7f8a84);position:relative;z-index:1}
+.sheet{background:var(--paper);color:var(--ink);padding:clamp(12px,2vw,26px);box-shadow:0 14px 0 -7px color-mix(in srgb,var(--paper) 82%,#000),0 27px 0 -14px color-mix(in srgb,var(--paper) 66%,#000);transform-origin:top}
+.sheet.turn{animation:t .45s cubic-bezier(.2,.8,.3,1)}@keyframes t{from{transform:perspective(1400px) rotateX(-38deg)}}
+.top{display:flex;align-items:end;gap:10px;margin-bottom:10px}
+.top h1{font-size:clamp(40px,7vw,76px);line-height:.95;color:var(--red)}
+.top p{margin-left:auto;text-align:right;font-weight:600;line-height:1.3}.top small{display:block;font-size:14px;font-weight:400;color:var(--pencil)}
+.nav{flex:none;width:44px;height:44px;border-radius:50%;border:1.5px solid var(--rule);background:none;font-size:22px;line-height:1}.nav:disabled{opacity:.35;cursor:default}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:3px solid var(--ink);border-left:1px solid var(--rule)}
+.wd{font-size:14px;font-weight:600;text-align:center;padding:6px 0;border-bottom:1px solid var(--rule)}.wd:first-child,.sun .n{color:var(--red)}.wd:nth-child(7){border-right:1px solid var(--rule)}
+.day,.off{border:0;border-right:1px solid var(--rule);border-bottom:1px solid var(--rule);min-height:clamp(78px,8.4vw,108px)}
+.day{position:relative;background:none;text-align:left;padding:5px 3px 0 6px;display:flex;flex-direction:column;overflow:hidden}
+.day:focus-visible{outline-offset:-3px}
+.n{font-size:clamp(23px,3vw,36px);line-height:1;position:relative;z-index:1}.n small{font:600 13px 'DM Sans',sans-serif;margin-left:3px}
+.a{font-size:clamp(13px,1.25vw,15px);line-height:1.35;font-weight:600;position:relative;z-index:1;white-space:nowrap}
+.fut .n{opacity:.62}.fut .a{color:var(--pencil);font-weight:400;font-style:italic}
+.fill{position:absolute;inset:auto 0 0;display:flex;flex-direction:column}.fill i{display:block}
+.pay{background:var(--gold);color:#1c1c1c}.pay .n,.pay .a{color:#1c1c1c;opacity:1}
+.sel{box-shadow:inset 0 0 0 3px var(--ink)}
+.ring{position:absolute;left:-1px;top:-3px;width:clamp(44px,5vw,60px);height:clamp(36px,4vw,48px);z-index:2;pointer-events:none;fill:none;stroke:var(--red);stroke-width:3;stroke-linecap:round}
+.when{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin-top:44px}.when label{font-weight:600}
+.when input{flex:1 1 200px;height:44px;accent-color:var(--gold)}.when output{flex-basis:100%;color:var(--soft)}
+aside{padding-top:clamp(0px,4vw,62px)}
+.big{font-size:clamp(44px,5vw,64px);line-height:1}.lead{font-size:18px;margin-top:6px}
+.io{display:flex;gap:28px;margin:18px 0 26px}.io b{display:block;font-size:20px}.io span,.note{color:var(--soft);font-size:15px}
+.who{margin:18px 0 26px;display:grid;gap:12px}.who div{display:flex;justify-content:space-between;font-weight:600}.who i,.bud i{display:block;height:12px;background:#ffffff2b;margin-top:5px}.who i i,.bud i i{margin:0;height:100%}
+.slip{background:var(--paper);color:var(--ink);padding:18px;clip-path:polygon(0 0,100% 0,100% calc(100% - 7px),96% 100%,90% calc(100% - 6px),83% 100%,75% calc(100% - 5px),67% 100%,58% calc(100% - 7px),50% 100%,41% calc(100% - 5px),33% 100%,24% calc(100% - 7px),16% 100%,8% calc(100% - 5px),0 100%);padding-bottom:28px}
+.slip h2{font-size:26px;line-height:1.1}
+ul{list-style:none;margin:10px 0;padding:0}li{border-top:1px solid var(--rule);padding:10px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center}
+li b{font-weight:600}li small{font-size:14px;color:var(--pencil)}li .amt{font-weight:700;text-align:right}
+.sw{border:1.5px solid var(--rule);background:none;border-radius:99px;min-height:44px;padding:0 14px;font-size:14px;font-weight:600}.sw[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+form{border-top:3px solid var(--ink);padding-top:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+form label{font-size:14px;font-weight:600}form input[type=text],form input[type=number],select{width:100%;height:44px;border:1.5px solid var(--rule);background:var(--paper);border-radius:4px;padding:0 10px;font-size:16px;font-weight:400}
+.go{background:var(--gold);color:#1c1c1c;border:0;border-radius:99px;min-height:44px;font-weight:700}
+.err{grid-column:1/-1;color:var(--red);font-weight:600;font-size:15px}.err:empty{display:none}
+.bud{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px clamp(16px,3vw,36px)}.bud h2,.bud p{grid-column:1/-1}.bud h2{font-size:26px}aside{grid-row:span 2}.bud div{display:flex;justify-content:space-between;gap:8px}.bud b{font-weight:600}
+.note{margin-top:22px}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}aside{padding:0;grid-row:auto}}
+@media(max-width:480px){.bud{grid-template-columns:minmax(0,1fr)}.day{padding-left:4px}.top p{font-size:14px}.nav{width:40px}.top{flex-wrap:wrap}.top h1{flex-basis:100%}.top p{margin:0 auto 0 0;text-align:left}}
+@media(prefers-reduced-motion:reduce){.sheet.turn{animation:none}}
+</style></head><body>
+<div class="wrap">
+<header><b>Fincura</b><div class="seg" role="group" aria-label="Whose money"><button id="vMine">Mine</button><button id="vHome">Home</button></div></header>
+<main>
+<section aria-label="Calendar">
+<svg class="hang" viewBox="0 0 180 58" aria-hidden="true"><path d="M12 56 90 10l78 46" fill="none" stroke="#e8d9b0" stroke-width="2.5"/><circle cx="90" cy="9" r="6" fill="#c9d0cc"/><circle cx="88" cy="7" r="2" fill="#fff"/></svg>
+<div class="tin"></div>
+<div class="sheet" id="sheet"></div>
+<div class="when"><label for="start" id="startL"></label><input id="start" type="range" min="1" max="31"><output id="prev" for="start"></output></div>
+</section>
+<aside><div id="sum"></div>
+<div class="slip"><h2 id="dayT"></h2><ul id="list"></ul>
+<form id="f" novalidate><label>Amount<input id="amt" type="number" inputmode="decimal" min="1" placeholder="0"></label><label>Category<select id="cat"></select></label><label style="grid-column:1/-1">What for<input id="what" type="text" placeholder="Milk, auto, dinner"></label><button type="button" class="sw" id="shr"></button><button class="go">Add expense</button><p class="err" id="err" role="alert"></p></form></div>
+<p class="note">Mockup with sample people and amounts. Today is set to 26 December 2026, and salary lands on whichever day you pick.</p></aside>
+<section class="bud" id="bud"></section>
+</main></div>
+<script>{
+const $=i=>document.getElementById(i),M='January February March April May June July August September October November December'.split(' ');
+const D=(y,m,d)=>new Date(y,m,d),key=d=>d.getFullYear()*1e4+d.getMonth()*100+d.getDate(),add=(d,n)=>D(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const rs=n=>(n<0?'−':'')+'₹'+Math.abs(Math.round(n)).toLocaleString('en-IN'),sm=n=>n>=1000&&innerWidth<620?(n/1000).toFixed(n>=9950?0:1)+'k':Math.round(n).toLocaleString('en-IN');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),dm=d=>d.getDate()+' '+M[d.getMonth()].slice(0,3);
+const today=D(2026,11,26),cats=['Groceries','Eating out','Transport','Shopping','Bills','Rent','EMI'],PAY=72000;
+const ink={Priya:'var(--priya)',Arjun:'var(--arjun)'};
+const bud={mine:{Groceries:9000,'Eating out':5000,Transport:3000,Shopping:6000,Bills:5000,EMI:9500},home:{Rent:18000,Groceries:14000,Bills:5000,'Eating out':5000}};
+let seed=11;const r=()=>(seed=seed*16807%2147483647)/2147483647,E=[];
+const put=(d,who,what,cat,amt,shared)=>E.push({id:E.length,k:key(d),who,what,cat,amt,shared});
+const pool=[['Vegetables','Groceries',180,420,1],['Milk and bread','Groceries',70,140,1],['BigBasket order','Groceries',650,1500,1],['Swiggy dinner','Eating out',280,620,1],['Office lunch','Eating out',120,260,0],['Auto','Transport',60,180,0],['Metro card','Transport',200,300,0],['Myntra','Shopping',700,1900,0]];
+for(let d=D(2026,9,1);d<=today;d=add(d,1)){const n=d.getDate();
+ for(const who of ['Priya','Arjun']){const c=r()<.18?0:r()<.7?1:2;for(let i=0;i<c;i++){const p=pool[Math.floor(r()*pool.length)];put(d,who,p[0],p[1],Math.round((p[2]+r()*(p[3]-p[2]))/10)*10,!!p[4])}}
+ if(n==5)put(d,'Priya','Scooter EMI','EMI',9500,false);if(n==12)put(d,'Arjun','Rent','Rent',18000,true);if(n==15)put(d,'Priya','Electricity','Bills',2140,true);if(n==18)put(d,'Arjun','Broadband','Bills',799,true)}
+let S={view:'mine',start:{mine:10,home:1},off:0,sel:key(today),shared:false,added:[],flip:{}};
+const all=()=>E.map(e=>e.id in S.flip?{...e,shared:S.flip[e.id]}:e).concat(S.added);
+const first=(y,m,s)=>{const f=D(y,m,1),l=D(f.getFullYear(),f.getMonth()+1,0).getDate();return D(f.getFullYear(),f.getMonth(),Math.min(s,l))};
+function period(){const s=S.start[S.view];let y=2026,m=11;if(first(y,m,s)>today)m--;m+=S.off;return[first(y,m,s),add(first(y,m+1,s),-1)]}
+function draw(turn){
+ const home=S.view=='home',s=S.start[S.view],[a,b]=period(),ka=key(a),kb=key(b),kt=key(today);
+ const seen=all().filter(e=>home?e.shared:e.who=='Priya'),cur=seen.filter(e=>e.k>=ka&&e.k<=kb),out=cur.reduce((t,e)=>t+e.amt,0);
+ const lim=home?Object.values(bud.home).reduce((x,y)=>x+y):PAY,left=lim-out,days=Math.round((b-today)/864e5)+1,live=S.off==0,per=live&&days>0?left/days:0;
+ if(S.sel<ka||S.sel>kb)S.sel=live?kt:ka;let selD=a;
+ $('vMine').setAttribute('aria-pressed',!home);$('vHome').setAttribute('aria-pressed',home);
+ let h=`<div class="top"><h1>${M[a.getMonth()]}</h1><p>${dm(a)} to ${dm(b)}<small>${home?'Sharma home':'Priya'}, ${a.getFullYear()}</small></p><button class="nav" data-n="-1" aria-label="Previous month"${S.off<=-1?' disabled':''}>‹</button><button class="nav" data-n="1" aria-label="Next month"${live?' disabled':''}>›</button></div><div class="grid">`+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(w=>`<div class="wd">${w}</div>`).join('')+'<div class="off"></div>'.repeat(a.getDay());
+ for(let d=a;d<=b;d=add(d,1)){const k=key(d),x=seen.filter(e=>e.k==k),t=x.reduce((q,e)=>q+e.amt,0),fut=k>kt,ht=t?Math.max(6,Math.min(42,Math.sqrt(t/6000)*42)):0;if(k==S.sel)selD=d;
+  const parts=home?['Arjun','Priya']:['Priya'],f=ht?`<span class="fill" style="height:${ht}%">`+parts.map(p=>{const v=x.filter(e=>e.who==p).reduce((q,e)=>q+e.amt,0);return v?`<i style="flex:${v};background:${home?ink[p]:'var(--red)'}"></i>`:''}).join('')+'</span>':'';
+  const pay=k==ka;h+=`<button class="day${d.getDay()?'':' sun'}${pay?' pay':''}${fut?' fut':''}${k==S.sel?' sel':''}" data-k="${k}" aria-label="${d.getDate()} ${M[d.getMonth()]}${pay?', month starts':''}${k==kt?', today':''}, ${fut?(per>0?'about '+rs(per)+' to spend':'upcoming'):rs(t)+' spent'}"${k==S.sel?' aria-current="date"':''}><span class="n">${d.getDate()}${d.getDate()==1&&!pay?`<small>${M[d.getMonth()].slice(0,3)}</small>`:''}</span><span class="a">${fut?(per>0?sm(per):''):t?sm(t):pay?(home?'Starts':'Payday'):''}</span>${f}${k==kt?'<svg class="ring" viewBox="0 0 60 48" aria-hidden="true"><path d="M40 6C22 0 5 9 5 24s16 21 32 18 21-17 15-27S30 3 16 8"/></svg>':''}</button>`}
+ h+='<div class="off"></div>'.repeat(6-b.getDay())+'</div>';$('sheet').innerHTML=h;
+ if(turn){$('sheet').classList.remove('turn');void $('sheet').offsetWidth;$('sheet').classList.add('turn')}
+ $('start').value=s;$('startL').textContent=(home?'Home’s month starts on day ':'My month starts on day ')+s;$('prev').textContent=M[a.getMonth()]+' means '+dm(a)+' to '+dm(b)+(s>28?'. Shorter months start on their last day.':'.');
+ $('sum').innerHTML=home?`<h2 class="big">${rs(out)}</h2><p class="lead">shared spending${left<0?', '+rs(-left)+' over the shared budgets':per>0?', about '+rs(per)+' a day left':''}</p><div class="who">`+['Priya','Arjun'].map(p=>{const v=cur.filter(e=>e.who==p).reduce((q,e)=>q+e.amt,0);return`<section><div><span>${p} paid</span><span>${rs(v)}</span></div><i style="background:#fff"><i style="width:${out?v/out*100:0}%;background:${p=='Priya'?'#c2266f':'#2f69bf'}"></i></i></section>`}).join('')+`</div>`
+ :`<h2 class="big">${rs(Math.abs(left))}</h2><p class="lead">${left<0?'over this month':!live?'left at the end':days>1?`left, about ${rs(per)} a day until ${dm(b)}`:"left, and a new month starts tomorrow"}</p><div class="io"><div><span>Salary in</span><b>${rs(PAY)}</b></div><div><span>Spent</span><b>${rs(out)}</b></div></div>`;
+ const x=seen.filter(e=>e.k==S.sel),fut=S.sel>kt;$('dayT').textContent=selD.toLocaleDateString('en-IN',{weekday:'long'})+', '+selD.getDate()+' '+M[selD.getMonth()];
+ $('list').innerHTML=x.map(e=>`<li><span><b${home?` style="color:${ink[e.who]}"`:''}>${esc(e.what)}</b><br><small>${home?e.who+', ':''}${esc(e.cat)}</small></span><span class="amt">${rs(e.amt)}</span>${e.who=='Priya'?`<button class="sw" style="grid-column:1/-1;justify-self:start" data-s="${e.id}" aria-pressed="${e.shared}">${e.shared?'Shared with Home':'Personal'}</button>`:''}</li>`).join('')||`<li><small>${fut?'This day is still to come.':home?'Nothing shared this day.':'Nothing spent this day.'}</small></li>`;
+ $('f').hidden=fut;$('f').style.display=fut?'none':'';const sh=S.shared||home;$('shr').textContent=sh?'Shared':'Personal';$('shr').setAttribute('aria-pressed',sh);$('shr').disabled=home;
+ const B=bud[S.view];$('bud').innerHTML=`<h2>${home?'Shared budgets':'My budgets'}</h2>`+Object.keys(B).map(c=>{const v=cur.filter(e=>e.cat==c).reduce((q,e)=>q+e.amt,0),p=v/B[c]*100;return`<section><div><b>${c}</b><span>${p>100?rs(v-B[c])+' over':rs(v)+' of '+rs(B[c])}</span></div><i><i style="width:${Math.min(p,100)}%;background:${p>=100?'#ff8b7c':p>=75?'var(--gold)':'#a9dcb8'}"></i></i></section>`}).join('')+(home?'<p class="note" style="margin:4px 0 0">Only shared entries appear here. Personal ones stay with the person who added them.</p>':'');
+}
+$('cat').innerHTML=cats.map(c=>`<option>${c}</option>`).join('');
+$('vMine').onclick=()=>{S.view='mine';S.off=0;draw(1)};$('vHome').onclick=()=>{S.view='home';S.off=0;draw(1)};
+$('start').oninput=e=>{S.start[S.view]=+e.target.value;S.off=0;S.sel=key(today);draw()};
+$('sheet').onclick=e=>{const n=e.target.closest('[data-n]'),d=e.target.closest('[data-k]');if(n){S.off+=+n.dataset.n;draw(1)}else if(d){S.sel=+d.dataset.k;draw();$('sheet').querySelector('.sel').focus()}};
+$('list').onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;const id=b.dataset.s,x=all().find(q=>q.id==id),y=S.added.find(q=>q.id==id);if(y)y.shared=!y.shared;else S.flip[id]=!x.shared;draw();$('list').querySelector(`[data-s="${id}"]`)?.focus()};
+$('shr').onclick=()=>{S.shared=!S.shared;draw()};
+$('f').onsubmit=e=>{e.preventDefault();const v=+$('amt').value;if(!(v>0)){$('err').textContent='Enter an amount above 0.';$('amt').focus();return}$('err').textContent='';S.added.push({id:'n'+S.added.length,k:S.sel,who:'Priya',what:$('what').value.trim()||$('cat').value,cat:$('cat').value,amt:v,shared:S.shared||S.view=='home'});$('amt').value=$('what').value='';draw()};
+let w=innerWidth<620;addEventListener('resize',()=>{if(w!=innerWidth<620){w=!w;draw()}});
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({S,f:['amt','what','cat'].map(i=>$(i).value)}));
+const boot=d=>{if(d?.S)S=d.S;if(d?.f)['amt','what','cat'].forEach((i,n)=>$(i).value=d.f[n]);draw()};
+hot?.ready?hot.ready(boot):boot(hot?.data);
+}</script></body></html>
