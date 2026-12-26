@@ -1,13 +1,60 @@
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+import re
+from datetime import date
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+
+# Raise this when the privacy notice changes in a way people must agree to again.
+CONSENT_VERSION = "2026-12"
+
+
+def _iso_date(v: str) -> str:
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+        raise ValueError("Use a date like 2026-12-31")
+    year = date.fromisoformat(v).year  # also refuses 31 February
+    if not 1950 <= year <= 2100:
+        raise ValueError("That year is out of range")
+    return v
+
+
+def _month(v: str) -> str:
+    if not re.fullmatch(r"(19[5-9]\d|20\d{2})-(0[1-9]|1[0-2])", v):
+        raise ValueError("Use a month like 2026-12")
+    return v
+
+
+IsoDate = Annotated[str, AfterValidator(_iso_date)]
+Month = Annotated[str, AfterValidator(_month)]
+StartDay = Annotated[int, Field(ge=1, le=31)]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Scope = Literal["mine", "home"]
+Money = Annotated[float, Field(gt=0, le=10_000_000, allow_inf_nan=False)]
 
 
 # ── Auth ────────────────────────────────────────────────────────────────────────────────
 
 class UserRegister(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
+    name: Name
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=8, max_length=72)
+    consent: bool
+    ref: str | None = Field(default=None, max_length=8)
+
+    @field_validator("consent")
+    @classmethod
+    def must_agree(cls, v: bool) -> bool:
+        if not v:
+            raise ValueError("Agree to the privacy notice and terms to create an account")
+        return v
+
+
+class ForgotPassword(BaseModel):
+    email: EmailStr
+
+
+class ResetPassword(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    password: str = Field(min_length=8, max_length=72)
 
 
 class UserLogin(BaseModel):
@@ -26,6 +73,20 @@ class UserOut(BaseModel):
     currency: str
     created_at: str
     email_verified: bool = False
+    month_start_day: int = 1
+    upi_id: str | None = None
+    has_password: bool = True
+    needs_consent: bool = False
+
+    @classmethod
+    def from_row(cls, row) -> "UserOut":
+        return cls(
+            id=row["id"], name=row["name"], email=row["email"], currency=row["currency"],
+            created_at=row["created_at"], email_verified=bool(row["email_verified"]),
+            month_start_day=row["month_start_day"], upi_id=row["upi_id"],
+            has_password=bool(row["password_hash"]),
+            needs_consent=row["consent_version"] != CONSENT_VERSION,
+        )
 
 
 class TokenOut(BaseModel):
@@ -46,31 +107,32 @@ class CategoryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class CategoryCreate(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
+    icon: str = Field(default="◎", min_length=1, max_length=8)
+    color: str = Field(default="#6b6b6b", pattern=r"^#[0-9a-fA-F]{6}$")
+    type: Literal["expense", "income", "both"] = "expense"
+
+
 # ── Transactions ──────────────────────────────────────────────────────────────────
 
 class TransactionCreate(BaseModel):
     type: Literal["expense", "income"]
-    amount: float = Field(gt=0, le=10_000_000)
+    amount: Money
     category_id: int
     note: str | None = Field(default=None, max_length=500)
-    txn_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    txn_date: IsoDate
     visibility: Literal["personal", "shared"] = "personal"
-    is_recurring: bool = False
-    recurrence_rule: str | None = Field(default=None, max_length=50)
-    recurrence_end_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     tax_tag: str | None = Field(default=None, max_length=20)
 
 
 class TransactionUpdate(BaseModel):
     type: Literal["expense", "income"] | None = None
-    amount: float | None = Field(default=None, gt=0, le=10_000_000)
+    amount: Money | None = None
     category_id: int | None = None
     note: str | None = Field(default=None, max_length=500)
-    txn_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    txn_date: IsoDate | None = None
     visibility: Literal["personal", "shared"] | None = None
-    is_recurring: bool | None = None
-    recurrence_rule: str | None = Field(default=None, max_length=50)
-    recurrence_end_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     tax_tag: str | None = Field(default=None, max_length=20)
 
 
@@ -88,9 +150,7 @@ class TransactionOut(BaseModel):
     category_name: str
     category_icon: str
     category_color: str
-    is_recurring: bool = False
-    recurrence_rule: str | None = None
-    recurrence_end_date: str | None = None
+    added_by: str
     tax_tag: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -100,9 +160,10 @@ class TransactionOut(BaseModel):
 
 class BudgetCreate(BaseModel):
     category_id: int
-    month: str = Field(pattern=r"^\d{4}-\d{2}$")
-    amount: float = Field(gt=0, le=10_000_000)
+    month: Month
+    amount: Money
     period_months: int = Field(default=1)
+    scope: Scope = "mine"
 
     @field_validator("period_months")
     @classmethod
@@ -113,7 +174,13 @@ class BudgetCreate(BaseModel):
 
 
 class BudgetUpdate(BaseModel):
-    amount: float = Field(gt=0, le=10_000_000)
+    amount: Money
+    scope: Scope = "mine"
+
+
+class BudgetCopy(BaseModel):
+    month: Month
+    scope: Scope = "mine"
 
 
 class BudgetOut(BaseModel):
@@ -136,7 +203,7 @@ class GoalCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     target_amount: float = Field(gt=0, le=100_000_000)
     saved_amount: float = Field(default=0.0, ge=0)
-    target_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    target_date: IsoDate | None = None
     icon: str = Field(default="◎", max_length=10)
     color: str = Field(default="#1a472a", pattern=r"^#[0-9a-fA-F]{6}$")
     scheme_type: str | None = Field(default=None, max_length=100)
@@ -145,11 +212,11 @@ class GoalCreate(BaseModel):
 
 
 class GoalUpdate(BaseModel):
-    name: str | None = None
-    target_amount: float | None = None
-    target_date: str | None = None
-    icon: str | None = None
-    color: str | None = None
+    name: Name | None = None
+    target_amount: float | None = Field(default=None, gt=0, le=100_000_000)
+    target_date: IsoDate | None = None
+    icon: str | None = Field(default=None, max_length=10)
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     status: Literal["active", "completed", "paused"] | None = None
     scheme_type: str | None = None
     institution: str | None = None
@@ -158,6 +225,7 @@ class GoalUpdate(BaseModel):
 
 class GoalDeposit(BaseModel):
     amount: float = Field(gt=0, le=100_000_000)
+    on: IsoDate | None = None
 
 
 class GoalOut(BaseModel):
@@ -181,11 +249,20 @@ class GoalOut(BaseModel):
 # ── Household ───────────────────────────────────────────────────────────────────────
 
 class HouseholdCreate(BaseModel):
-    name: str
+    name: Name
+
+
+class HouseholdUpdate(BaseModel):
+    name: Name
+    month_start_day: StartDay
 
 
 class HouseholdJoin(BaseModel):
-    invite_code: str
+    invite_code: Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, max_length=20)]
+
+
+class HouseholdMemberId(BaseModel):
+    member_id: int
 
 
 class HouseholdMemberOut(BaseModel):
@@ -205,6 +282,7 @@ class HouseholdOut(BaseModel):
     created_by: int
     created_at: str
     role: str
+    month_start_day: int = 1
     members: list[HouseholdMemberOut] = []
 
     model_config = ConfigDict(from_attributes=True)
@@ -213,13 +291,31 @@ class HouseholdOut(BaseModel):
 # ── Profile ──────────────────────────────────────────────────────────────────────────────
 
 class ProfileUpdate(BaseModel):
-    name: str
-    currency: str
+    """Every field is optional so each settings card can save on its own."""
+    name: Name | None = None
+    currency: Literal["INR", "USD", "EUR", "GBP", "JPY"] | None = None
+    month_start_day: StartDay | None = None
+    upi_id: str | None = Field(default=None, max_length=100)
+
+    @field_validator("upi_id")
+    @classmethod
+    def looks_like_upi(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if not v:
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9._\-]{2,64}@[A-Za-z][A-Za-z0-9]{1,30}", v):
+            raise ValueError("A UPI ID looks like name@bank")
+        return v
+
+
+class PlannedIncome(BaseModel):
+    month: Month
+    amount: float = Field(ge=0, le=100_000_000, allow_inf_nan=False)
 
 
 class ChangePassword(BaseModel):
     old_password: str
-    new_password: str
+    new_password: str = Field(max_length=72)
 
     @field_validator("new_password")
     @classmethod
@@ -238,14 +334,22 @@ class UserStatsOut(BaseModel):
 # ── Splits ───────────────────────────────────────────────────────────────────────────────
 
 class SplitMemberCreate(BaseModel):
-    name: str
-    share_amount: float
+    name: Name
+    share_amount: Money
 
 
 class SplitCreate(BaseModel):
-    title: str
-    total_amount: float
-    members: list[SplitMemberCreate]
+    title: Name
+    total_amount: Money
+    members: list[SplitMemberCreate] = Field(min_length=1, max_length=50)
+
+    @field_validator("members")
+    @classmethod
+    def fits_total(cls, v, info):
+        total = info.data.get("total_amount")
+        if total is not None and sum(m.share_amount for m in v) > total + 0.01:
+            raise ValueError("The shares add up to more than the bill")
+        return v
 
 
 class SplitMemberOut(BaseModel):
@@ -263,3 +367,60 @@ class SplitOut(BaseModel):
     created_at: str
     members: list[SplitMemberOut]
     model_config = ConfigDict(from_attributes=True)
+
+
+# ── Bills ────────────────────────────────────────────────────────────────────────────────
+
+class BillIn(BaseModel):
+    name: Name
+    amount: Money
+    category_id: int
+    every_months: Literal[1, 2, 3, 6, 12] = 1
+    first_due: IsoDate
+    last_due: IsoDate | None = None
+    visibility: Literal["personal", "shared"] = "personal"
+
+    @field_validator("last_due")
+    @classmethod
+    def after_first(cls, v, info):
+        first = info.data.get("first_due")
+        if v and first and v < first:
+            raise ValueError("The last date is before the first")
+        return v
+
+
+class BillOut(BillIn):
+    id: int
+    category_name: str
+    category_icon: str
+    category_color: str
+
+
+class BillPay(BaseModel):
+    due_date: IsoDate
+    paid_on: IsoDate
+    amount: Money
+
+
+# ── Import ───────────────────────────────────────────────────────────────────────────────
+
+class ImportPreviewRow(BaseModel):
+    txn_date: str
+    type: Literal["expense", "income"]
+    amount: float
+    note: str
+    category_id: int
+    category_from: Literal["you", "name", "none"]
+    repeat: bool
+
+
+class ImportRow(BaseModel):
+    txn_date: IsoDate
+    type: Literal["expense", "income"]
+    amount: float = Field(gt=0, le=100_000_000, allow_inf_nan=False)
+    note: str = Field(default="", max_length=500)
+    category_id: int
+
+
+class ImportConfirm(BaseModel):
+    rows: list[ImportRow] = Field(min_length=1, max_length=1000)

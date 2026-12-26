@@ -2,46 +2,41 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from auth.jwt import get_current_user
 from database import db
-from schemas.models import TransactionCreate, TransactionOut, TransactionUpdate
+from schemas.models import IsoDate, Month, Scope, TransactionCreate, TransactionOut, TransactionUpdate
 
 router = APIRouter()
 
-
-def _row(r) -> dict:
-    return dict(r)
+_CLEARABLE = {"note", "tax_tag"}
 
 
 @router.get("", response_model=list[TransactionOut])
 async def list_transactions(
+    scope: Scope = "mine",
     type: str | None = Query(None),
     category_id: int | None = Query(None),
-    month: str | None = Query(None),
-    q: str | None = Query(None),
+    month: Month | None = Query(None),
+    day: IsoDate | None = Query(None),
+    q: str | None = Query(None, max_length=100),
     tax_tag: str | None = Query(None),
-    limit: int = Query(50, le=200),
+    limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     current_user=Depends(get_current_user),
 ):
     rows = await db.get_transactions(
-        current_user["id"],
-        txn_type=type, category_id=category_id, month=month, q=q,
+        current_user["id"], scope=scope,
+        txn_type=type, category_id=category_id, month=month, day=day, q=q,
         tax_tag=tax_tag, limit=limit, offset=offset,
     )
-    return [_row(r) for r in rows]
+    return [dict(r) for r in rows]
 
 
 @router.post("", response_model=TransactionOut, status_code=201)
 async def create_transaction(body: TransactionCreate, current_user=Depends(get_current_user)):
     txn_id = await db.create_transaction(
         current_user["id"], body.type, body.amount, body.category_id,
-        body.note, body.txn_date, body.visibility,
-        is_recurring=body.is_recurring,
-        recurrence_rule=body.recurrence_rule,
-        recurrence_end_date=body.recurrence_end_date,
-        tax_tag=body.tax_tag,
+        body.note, body.txn_date, body.visibility, tax_tag=body.tax_tag,
     )
-    row = await db.get_transaction(current_user["id"], txn_id)
-    return _row(row)
+    return dict(await db.get_transaction(current_user["id"], txn_id))
 
 
 @router.get("/{txn_id}", response_model=TransactionOut)
@@ -49,23 +44,21 @@ async def get_transaction(txn_id: int, current_user=Depends(get_current_user)):
     row = await db.get_transaction(current_user["id"], txn_id)
     if not row:
         raise HTTPException(404, "Transaction not found")
-    return _row(row)
+    return dict(row)
 
 
 @router.put("/{txn_id}", response_model=TransactionOut)
 async def update_transaction(txn_id: int, body: TransactionUpdate, current_user=Depends(get_current_user)):
-    ok = await db.update_transaction(
-        current_user["id"], txn_id,
-        body.model_dump(exclude_none=True),
-    )
-    if not ok:
+    changes = {
+        k: v for k, v in body.model_dump(exclude_unset=True).items()
+        if v is not None or k in _CLEARABLE
+    }
+    if not await db.update_transaction(current_user["id"], txn_id, changes):
         raise HTTPException(404, "Transaction not found")
-    row = await db.get_transaction(current_user["id"], txn_id)
-    return _row(row)
+    return dict(await db.get_transaction(current_user["id"], txn_id))
 
 
 @router.delete("/{txn_id}", status_code=204)
 async def delete_transaction(txn_id: int, current_user=Depends(get_current_user)):
-    ok = await db.delete_transaction(current_user["id"], txn_id)
-    if not ok:
+    if not await db.delete_transaction(current_user["id"], txn_id):
         raise HTTPException(404, "Transaction not found")

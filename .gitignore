@@ -18,3 +18,4 @@ frontend/dist/
 frontend/.vite/
 .vscode/settings.json
 .idea/
+.pytest_cache/

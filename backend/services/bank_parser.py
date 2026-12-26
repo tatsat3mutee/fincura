@@ -1,343 +1,185 @@
 """
 Bank statement parser.
-Supports CSV, XLSX, XLS, and PDF formats.
-Banks: HDFC, ICICI, SBI, Axis, Kotak, BOB, PNB, and a Generic fallback.
+Supports CSV, XLSX, XLS, and PDF. Columns are recognised by their headings, so there is
+no separate code per bank.
 All parsers return a list of dicts with keys:
     txn_date (YYYY-MM-DD), type (income|expense), amount (float), note (str)
 """
+import csv
 import io
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 import pandas as pd
 
+_DATE_FORMATS = (
+    "%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y", "%d-%m-%y", "%d.%m.%Y", "%Y-%m-%d", "%m/%d/%Y",
+    "%d %b %Y", "%d %B %Y", "%d-%b-%Y", "%d-%b-%y", "%d/%b/%Y", "%d %b %y",
+)
 
-def _parse_date(s: str) -> str | None:
-    """Try multiple date formats and return YYYY-MM-DD or None."""
-    for fmt in (
-        "%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y", "%d-%m-%y",
-        "%Y-%m-%d", "%m/%d/%Y", "%d %b %Y", "%d %B %Y",
-    ):
+
+def _parse_date(value: Any) -> str | None:
+    """Try the formats Indian banks use and return YYYY-MM-DD or None."""
+    if value is None or pd.isna(value):
+        return None
+    if isinstance(value, (datetime, date)):
+        return value.strftime("%Y-%m-%d")
+    text = re.sub(r"[ T]\d{1,2}:\d{2}.*$", "", str(value).strip())
+    for fmt in _DATE_FORMATS:
         try:
-            return datetime.strptime(s.strip(), fmt).strftime("%Y-%m-%d")
+            return datetime.strptime(text, fmt).strftime("%Y-%m-%d")
         except ValueError:
             pass
     return None
 
 
-def _to_float(s: Any) -> float | None:
-    if s is None or (isinstance(s, float) and pd.isna(s)):
+def _to_float(value: Any) -> float | None:
+    if value is None or (isinstance(value, float) and pd.isna(value)):
         return None
+    text = re.sub(r"(?i)₹|rs\.?|inr|\(?[cd]r\.?\)?|[,\s]", "", str(value))
     try:
-        return float(str(s).replace(",", "").replace(" ", ""))
+        number = float(text)
+        return None if pd.isna(number) else number
     except ValueError:
         return None
 
 
-# ── HDFC ─────────────────────────────────────────────────────────────────────
+# ── One reader for every table, whichever bank or file type it came from ──────
 
-def _parse_hdfc(df: pd.DataFrame) -> list[dict]:
-    # HDFC columns: Date, Narration, Value Dat, Debit Amount, Credit Amount, Chq/Ref Number, Closing Balance
-    rows = []
-    for _, row in df.iterrows():
-        d = _parse_date(str(row.get("Date", "")))
-        if not d:
-            continue
-        debit = _to_float(row.get("Debit Amount"))
-        credit = _to_float(row.get("Credit Amount"))
-        note = str(row.get("Narration", "")).strip()[:500]
-        if credit and credit > 0:
-            rows.append({"txn_date": d, "type": "income", "amount": credit, "note": note})
-        if debit and debit > 0:
-            rows.append({"txn_date": d, "type": "expense", "amount": debit, "note": note})
-    return rows
+def _columns(header: list) -> dict[str, int | None] | None:
+    """Work out which column is which, or None if this row is not a header."""
+    cells = [re.sub(r"\s+", " ", str(h if h is not None else "").lower()).strip() for h in header]
 
+    def first(test) -> int | None:
+        return next((i for i, h in enumerate(cells) if h and test(h)), None)
 
-# ── ICICI ────────────────────────────────────────────────────────────────────
-
-def _parse_icici(df: pd.DataFrame) -> list[dict]:
-    # ICICI columns: S No., Value Date, Transaction Date, Cheque Number, Transaction Remarks, Withdrawal Amount (INR ), Deposit Amount (INR ), Balance (INR )
-    rows = []
-    date_col = next((c for c in df.columns if "date" in c.lower() and "transaction" in c.lower()), None) \
-               or next((c for c in df.columns if "date" in c.lower()), None)
-    debit_col = next((c for c in df.columns if "withdrawal" in c.lower()), None)
-    credit_col = next((c for c in df.columns if "deposit" in c.lower()), None)
-    remark_col = next((c for c in df.columns if "remark" in c.lower() or "narration" in c.lower()), None)
-
-    for _, row in df.iterrows():
-        d = _parse_date(str(row.get(date_col, ""))) if date_col else None
-        if not d:
-            continue
-        debit = _to_float(row.get(debit_col)) if debit_col else None
-        credit = _to_float(row.get(credit_col)) if credit_col else None
-        note = str(row.get(remark_col, "")).strip()[:500] if remark_col else ""
-        if credit and credit > 0:
-            rows.append({"txn_date": d, "type": "income", "amount": credit, "note": note})
-        if debit and debit > 0:
-            rows.append({"txn_date": d, "type": "expense", "amount": debit, "note": note})
-    return rows
+    kind = first(lambda h: re.fullmatch(
+        r"(dr|cr|debit|credit)\.? ?/ ?(dr|cr|debit|credit)\.?|(transaction |txn )?type", h))
+    others = lambda h: cells.index(h) != kind and "balance" not in h
+    found = {
+        "date": first(lambda h: re.search(r"(tran|txn|transaction|post)\w* date", h)),
+        "kind": kind,
+        "debit": first(lambda h: others(h) and (h in ("dr", "dr.") or "debit" in h or "withdrawal" in h)),
+        "credit": first(lambda h: others(h) and (h in ("cr", "cr.") or "credit" in h or "deposit" in h)),
+        "note": first(lambda h: re.search(r"narration|particular|description|remark|details|^note", h)),
+    }
+    if found["date"] is None:
+        found["date"] = first(lambda h: "date" in h)
+    found["amount"] = first(lambda h: "amount" in h and others(h)
+                            and cells.index(h) not in (found["debit"], found["credit"]))
+    money = (found["debit"], found["credit"], found["amount"])
+    return found if found["date"] is not None and any(m is not None for m in money) else None
 
 
-# ── Axis ─────────────────────────────────────────────────────────────────────
-
-def _parse_axis(df: pd.DataFrame) -> list[dict]:
-    # Axis: Tran Date, CHEQUENO, PARTICULARS, DEBIT, CREDIT, BALANCE
-    rows = []
-    for _, row in df.iterrows():
-        d = _parse_date(str(row.get("Tran Date", "")))
-        if not d:
-            continue
-        debit = _to_float(row.get("DEBIT"))
-        credit = _to_float(row.get("CREDIT"))
-        note = str(row.get("PARTICULARS", "")).strip()[:500]
-        if credit and credit > 0:
-            rows.append({"txn_date": d, "type": "income", "amount": credit, "note": note})
-        if debit and debit > 0:
-            rows.append({"txn_date": d, "type": "expense", "amount": debit, "note": note})
-    return rows
-
-
-# ── Generic fallback ──────────────────────────────────────────────────────────
-
-def _parse_generic(df: pd.DataFrame) -> list[dict]:
-    """
-    Best-effort parser: looks for date, amount, and debit/credit columns
-    by heuristic name matching.
-    """
-    cols = [c.lower().strip() for c in df.columns]
-    orig = list(df.columns)
-
-    def find(candidates: list[str]) -> str | None:
-        for c in candidates:
-            for i, col in enumerate(cols):
-                if c in col:
-                    return orig[i]
-        return None
-
-    date_col = find(["date", "txn_date", "value date", "trans date"])
-    amt_col = find(["amount"])
-    debit_col = find(["debit", "withdrawal", "dr"])
-    credit_col = find(["credit", "deposit", "cr"])
-    note_col = find(["narration", "description", "particulars", "remarks", "note"])
-
-    rows = []
-    for _, row in df.iterrows():
-        d = _parse_date(str(row.get(date_col, ""))) if date_col else None
-        if not d:
-            continue
-        note = str(row.get(note_col, "")).strip()[:500] if note_col else ""
-
-        if amt_col:
-            amount = _to_float(row.get(amt_col))
-            if amount and amount != 0:
-                txn_type = "expense" if amount < 0 else "income"
-                rows.append({"txn_date": d, "type": txn_type, "amount": abs(amount), "note": note})
-        else:
-            debit = _to_float(row.get(debit_col)) if debit_col else None
-            credit = _to_float(row.get(credit_col)) if credit_col else None
-            if credit and credit > 0:
-                rows.append({"txn_date": d, "type": "income", "amount": credit, "note": note})
-            if debit and debit > 0:
-                rows.append({"txn_date": d, "type": "expense", "amount": debit, "note": note})
-    return rows
-
-
-# ── Dispatcher ────────────────────────────────────────────────────────────────
-
-def _detect_bank(cols: list[str]) -> str:
-    c = set(c.lower().strip() for c in cols)
-    if "narration" in c and "chq/ref number" in c:
-        return "hdfc"
-    if any("withdrawal" in x for x in c) and any("deposit" in x for x in c):
-        return "icici"
-    if "tran date" in c and "particulars" in c:
-        return "axis"
-    return "generic"
-
-
-def _read_excel_or_csv(content: bytes, filename: str, password: str | None = None) -> pd.DataFrame:
-    """Read CSV/XLSX/XLS into a DataFrame, handling passwords and encoding."""
-    fname = filename.lower()
-    if fname.endswith(".xlsx"):
-        buf = io.BytesIO(content)
-        if password:
-            import msoffcrypto
-            decrypted = io.BytesIO()
-            f = msoffcrypto.OfficeFile(buf)
-            if f.is_encrypted():
-                f.load_key(password=password)
-                f.decrypt(decrypted)
-                decrypted.seek(0)
-                buf = decrypted
-            else:
-                buf.seek(0)
-        return pd.read_excel(buf, engine="openpyxl")
-    elif fname.endswith(".xls"):
-        return pd.read_excel(io.BytesIO(content), engine="xlrd")
+def _rows_from_table(table: list[list]) -> list[dict]:
+    """Bank files often start with the account holder's details, so look for the header first."""
+    for start, header in enumerate(table[:60]):
+        col = _columns(header)
+        if col:
+            break
     else:
-        # CSV — try utf-8, fall back to latin-1
-        try:
-            return pd.read_csv(io.BytesIO(content), encoding="utf-8", skip_blank_lines=True, on_bad_lines="skip")
-        except UnicodeDecodeError:
-            return pd.read_csv(io.BytesIO(content), encoding="latin-1", skip_blank_lines=True, on_bad_lines="skip")
+        return []
+
+    def cell(row, name):
+        i = col[name]
+        return row[i] if i is not None and i < len(row) else None
+
+    out = []
+    for row in table[start + 1:]:
+        day = _parse_date(cell(row, "date"))
+        if not day:
+            continue
+        note = cell(row, "note")
+        note = "" if note is None or pd.isna(note) else re.sub(r"\s+", " ", str(note)).strip()[:500]
+        entries = []
+        if col["debit"] is not None or col["credit"] is not None:
+            entries = [("income", _to_float(cell(row, "credit"))), ("expense", _to_float(cell(row, "debit")))]
+        else:
+            amount = _to_float(cell(row, "amount"))
+            mark = str(cell(row, "kind") or "").strip().lower() or str(cell(row, "amount") or "").lower()
+            if amount:
+                if re.match(r"d", mark) or re.search(r"dr\b", mark):
+                    kind = "expense"
+                elif re.match(r"c", mark) or re.search(r"cr\b", mark):
+                    kind = "income"
+                else:
+                    kind = "expense" if amount < 0 else "income"
+                entries = [(kind, abs(amount))]
+        out += [
+            {"txn_date": day, "type": kind, "amount": amount, "note": note}
+            for kind, amount in entries if amount and amount > 0
+        ]
+    return out
+
+
+def _unlock(content: bytes, password: str | None) -> bytes:
+    """Return a readable workbook, or ask for the password."""
+    import msoffcrypto
+    try:
+        office = msoffcrypto.OfficeFile(io.BytesIO(content))
+        locked = office.is_encrypted()
+    except Exception:
+        return content  # not an Office container; let the reader report it
+    if not locked:
+        return content
+    if not password:
+        raise PermissionError("password_required")
+    out = io.BytesIO()
+    try:
+        office.load_key(password=password)
+        office.decrypt(out)
+    except Exception as e:
+        raise PermissionError("wrong_password") from e
+    return out.getvalue()
+
+
+def _read_table(content: bytes, filename: str, password: str | None) -> list[list]:
+    name = filename.lower()
+    if name.endswith((".xlsx", ".xls")):
+        content = _unlock(content, password)
+        engine = "openpyxl" if content[:2] == b"PK" else "xlrd"
+        frame = pd.read_excel(io.BytesIO(content), engine=engine, header=None)
+        return frame.values.tolist()
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = content.decode("latin-1")
+    sample = "\n".join(text.splitlines()[:40])
+    delimiter = max((",", "\t", ";", "|"), key=sample.count)
+    return list(csv.reader(io.StringIO(text), delimiter=delimiter))
 
 
 def parse_bank_csv(content: bytes, filename: str = "", password: str | None = None) -> list[dict]:
-    """
-    Parse a bank statement CSV/XLSX/XLS and return normalised transaction rows.
-    Raises ValueError on unreadable files.
-    Raises PermissionError if file is password-protected and no/wrong password given.
+    """Parse a CSV, XLSX or XLS statement.
+
+    Raises ValueError for unreadable files, and PermissionError with
+    "password_required" or "wrong_password" for locked ones.
     """
     try:
-        df = _read_excel_or_csv(content, filename, password)
+        return _rows_from_table(_read_table(content, filename, password))
+    except PermissionError:
+        raise
     except Exception as e:
-        err_str = str(e).lower()
-        if "password" in err_str or "encrypted" in err_str or "decrypt" in err_str:
-            raise PermissionError("password_required") from e
-        raise ValueError(f"Could not read file: {e}") from e
-
-    # Drop fully empty rows
-    df = df.dropna(how="all").reset_index(drop=True)
-    if df.empty:
-        return []
-
-    bank = _detect_bank(list(df.columns))
-    if bank == "hdfc":
-        return _parse_hdfc(df)
-    if bank == "icici":
-        return _parse_icici(df)
-    if bank == "axis":
-        return _parse_axis(df)
-    return _parse_generic(df)
+        raise ValueError("We could not read this file. Download it from your bank again and retry.") from e
 
 
 # ── PDF Parsing ───────────────────────────────────────────────────────────────
 
-def _detect_bank_pdf(text: str) -> str:
-    """Detect which bank issued the PDF statement from its text content."""
-    t = text.lower()
-    if "state bank of india" in t or "sbi" in t:
-        return "sbi"
-    if "hdfc bank" in t:
-        return "hdfc"
-    if "icici bank" in t:
-        return "icici"
-    if "axis bank" in t:
-        return "axis"
-    if "kotak mahindra" in t:
-        return "kotak"
-    if "bank of baroda" in t or "bob" in t:
-        return "bob"
-    if "punjab national bank" in t or "pnb" in t:
-        return "pnb"
-    return "generic"
-
-
-def _clean_amount(s: str) -> float | None:
-    """Parse Indian-formatted amounts: 1,30,307.42 → 130307.42"""
-    if not s or s.strip() in ("-", "", "—", "nil"):
-        return None
-    cleaned = re.sub(r"[^\d.]", "", s.strip())
-    if not cleaned:
-        return None
-    try:
-        return float(cleaned)
-    except ValueError:
-        return None
-
-
-def _parse_sbi_pdf_tables(tables: list, text: str) -> list[dict]:
-    """Parse SBI statement tables extracted by pdfplumber."""
+def _parse_pdf_tables(tables: list) -> list[dict]:
+    """A table that carries on over
+    a page without repeating its header is read with the previous page's header."""
     rows: list[dict] = []
+    header = None
     for table in tables:
-        if not table or len(table) < 2:
+        if not table:
             continue
-        # Find header row to determine column indices
-        header_idx = -1
-        for i, row in enumerate(table):
-            row_text = " ".join(str(c or "").lower() for c in row)
-            if "debit" in row_text and "credit" in row_text:
-                header_idx = i
-                break
-        if header_idx < 0:
-            continue
-
-        header = [str(c or "").lower().strip() for c in table[header_idx]]
-        # SBI columns: Value Date | Post Date | Details | Ref No/Cheque No | ₹ Debit | ₹ Credit | Balance
-        date_idx = next((i for i, h in enumerate(header) if "value" in h or "date" in h), 0)
-        detail_idx = next((i for i, h in enumerate(header) if "detail" in h or "particular" in h), 2)
-        debit_idx = next((i for i, h in enumerate(header) if "debit" in h), None)
-        credit_idx = next((i for i, h in enumerate(header) if "credit" in h), None)
-
-        if debit_idx is None or credit_idx is None:
-            continue
-
-        for row in table[header_idx + 1:]:
-            if not row or len(row) <= max(debit_idx, credit_idx):
-                continue
-            date_str = str(row[date_idx] or "").strip()
-            d = _parse_date(date_str)
-            if not d:
-                continue
-            detail = str(row[detail_idx] or "").strip()[:500]
-            debit = _clean_amount(str(row[debit_idx] or ""))
-            credit = _clean_amount(str(row[credit_idx] or ""))
-            if credit and credit > 0:
-                rows.append({"txn_date": d, "type": "income", "amount": credit, "note": detail})
-            if debit and debit > 0:
-                rows.append({"txn_date": d, "type": "expense", "amount": debit, "note": detail})
-    return rows
-
-
-def _parse_generic_pdf_tables(tables: list, text: str) -> list[dict]:
-    """
-    Fallback PDF parser: look for tables with date, debit/credit or amount columns.
-    Works for HDFC, ICICI, Axis, Kotak, BOB, PNB and other banks.
-    """
-    rows: list[dict] = []
-    for table in tables:
-        if not table or len(table) < 2:
-            continue
-        # Find header row
-        header_idx = -1
-        for i, row in enumerate(table):
-            row_text = " ".join(str(c or "").lower() for c in row)
-            if ("date" in row_text) and ("debit" in row_text or "amount" in row_text or "withdrawal" in row_text):
-                header_idx = i
-                break
-        if header_idx < 0:
-            continue
-
-        header = [str(c or "").lower().strip() for c in table[header_idx]]
-        date_idx = next((i for i, h in enumerate(header) if "date" in h), 0)
-        note_idx = next((i for i, h in enumerate(header)
-                         if any(k in h for k in ("narration", "particular", "detail", "description", "remark"))), None)
-        debit_idx = next((i for i, h in enumerate(header) if any(k in h for k in ("debit", "withdrawal", "dr"))), None)
-        credit_idx = next((i for i, h in enumerate(header) if any(k in h for k in ("credit", "deposit", "cr"))), None)
-        amt_idx = next((i for i, h in enumerate(header) if "amount" in h and "debit" not in h and "credit" not in h), None)
-
-        for row in table[header_idx + 1:]:
-            if not row or len(row) <= date_idx:
-                continue
-            date_str = str(row[date_idx] or "").strip()
-            d = _parse_date(date_str)
-            if not d:
-                continue
-            note = str(row[note_idx] or "").strip()[:500] if note_idx is not None and len(row) > note_idx else ""
-
-            if amt_idx is not None and len(row) > amt_idx:
-                amount = _clean_amount(str(row[amt_idx] or ""))
-                if amount and amount != 0:
-                    txn_type = "expense" if amount < 0 else "income"
-                    rows.append({"txn_date": d, "type": txn_type, "amount": abs(amount), "note": note})
-            else:
-                debit = _clean_amount(str(row[debit_idx] or "")) if debit_idx is not None and len(row) > debit_idx else None
-                credit = _clean_amount(str(row[credit_idx] or "")) if credit_idx is not None and len(row) > credit_idx else None
-                if credit and credit > 0:
-                    rows.append({"txn_date": d, "type": "income", "amount": credit, "note": note})
-                if debit and debit > 0:
-                    rows.append({"txn_date": d, "type": "expense", "amount": debit, "note": note})
+        own = next((r for r in table[:60] if _columns(r)), None)
+        if own:
+            header = own
+            rows += _rows_from_table(table)
+        elif header and len(table[0]) == len(header):
+            rows += _rows_from_table([header, *table])
     return rows
 
 
@@ -352,41 +194,24 @@ def parse_bank_pdf(content: bytes, filename: str = "", password: str | None = No
     try:
         pdf = pdfplumber.open(io.BytesIO(content), password=password)
     except Exception as e:
-        err_str = str(e).lower()
+        err_str = repr(e).lower() + repr(e.__context__).lower()
         if "password" in err_str or "encrypted" in err_str:
             if password:
                 raise PermissionError("wrong_password") from e
             raise PermissionError("password_required") from e
-        raise ValueError(f"Could not read PDF: {e}") from e
+        raise ValueError("We could not read this PDF. Download it from your bank again and retry.") from e
 
-    # Extract text from first page for bank detection
-    first_page_text = ""
-    all_tables: list = []
+    tables: list = []
     try:
         for page in pdf.pages:
-            if not first_page_text:
-                first_page_text = page.extract_text() or ""
-            tables = page.extract_tables()
-            if tables:
-                all_tables.extend(tables)
+            tables.extend(page.extract_tables())
+            page.close()  # long statements otherwise hold every page in memory
     finally:
         pdf.close()
 
-    if not all_tables:
-        raise ValueError("No transaction tables found in this PDF. The file may be an image-based scan.")
-
-    bank = _detect_bank_pdf(first_page_text)
-
-    if bank == "sbi":
-        rows = _parse_sbi_pdf_tables(all_tables, first_page_text)
-    else:
-        rows = _parse_generic_pdf_tables(all_tables, first_page_text)
-
-    if not rows:
-        # Retry with generic parser in case bank-specific one failed
-        rows = _parse_generic_pdf_tables(all_tables, first_page_text)
-
-    return rows
+    if not tables:
+        raise ValueError("No transaction table found in this PDF. If it is a scan, download the original from your bank.")
+    return _parse_pdf_tables(tables)
 
 
 # ── Unified entry point ──────────────────────────────────────────────────────

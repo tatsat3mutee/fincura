@@ -11,6 +11,7 @@ pydantic[email]==2.11.4
 slowapi==0.1.9
 sentry-sdk[fastapi]==2.19.0
 weasyprint==62.3
+pydyf==0.10.0   # newer versions break weasyprint 62.3
 jinja2==3.1.4
 pandas==2.2.0
 openpyxl==3.1.2
