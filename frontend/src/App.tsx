@@ -8,6 +8,7 @@ import InstallBanner from './components/InstallBanner'
 import ScopeSwitch from './components/ScopeSwitch'
 import { ToastContainer } from './components/ToastContainer'
 import { AuthProvider, useAuth } from './context/AuthContext'
+import { keepInvite } from './lib/afterSignIn'
 import { forgetCategories, messageOf } from './lib/hooks'
 import { moveOldPlans } from './lib/oldPlans'
 import EntryEditor from './pages/EntryEditor'
@@ -97,8 +98,11 @@ function Frame() {
 
 function Private() {
   const { user, loading } = useAuth()
+  const { pathname, search } = useLocation()
   if (loading) return waiting
-  return user ? <Frame /> : <Navigate to="/login" replace />
+  if (user) return <Frame />
+  keepInvite(pathname, search)
+  return <Navigate to="/login" replace />
 }
 
 /** Free hosting sleeps. Say so rather than look broken. */

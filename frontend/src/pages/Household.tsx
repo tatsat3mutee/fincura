@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '../api/client'
 import { personText } from '../components/Calendar'
 import { useAuth } from '../context/AuthContext'
+import { forgetInvite } from '../lib/afterSignIn'
 import { messageOf, useSave } from '../lib/hooks'
 import { whatsappLink } from '../lib/upi'
 import { useAppStore } from '../store/useAppStore'
@@ -11,7 +12,9 @@ export default function Household() {
   const { user } = useAuth()
   const { household: h, setHousehold, addToast, changed } = useAppStore()
   const [name, setName] = useState('')
-  const [code, setCode] = useState(new URLSearchParams(window.location.search).get('code') ?? '')
+  const [invited] = useState(new URLSearchParams(window.location.search).get('code') ?? '')
+  const [code, setCode] = useState(invited)
+  useEffect(forgetInvite, [])
   const make = useSave(), join = useSave()
 
   const submit = (s: ReturnType<typeof useSave>, path: string, body: object) => async (e: FormEvent) => {
@@ -24,14 +27,14 @@ export default function Household() {
       <div className="sheet">
         <h1>Household</h1>
         <p className="lede" style={{ marginTop: 10 }}>See home spending together. You choose which entries to share, and everything else stays yours alone.</p>
-        <section className="block">
+        {!invited && <section className="block">
           <h2>Start one</h2>
           <form className="form" style={{ maxWidth: 440 }} onSubmit={submit(make, '/household', { name })}>
             <label className="field">What do you call home?<input className="input" value={name} maxLength={100} required placeholder="Sharma home" onChange={e => setName(e.target.value)} /></label>
             <p className="error" role="alert">{make.error}</p>
             <button className="btn btn--main" style={{ justifySelf: 'start' }} disabled={make.busy}>Create household</button>
           </form>
-        </section>
+        </section>}
         <section className="block">
           <h2>Join one</h2>
           <form className="form" style={{ maxWidth: 440 }} onSubmit={submit(join, '/household/join', { invite_code: code })}>

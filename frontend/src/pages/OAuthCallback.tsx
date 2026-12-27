@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, setAccessToken } from '../api/client'
 import { useAuth } from '../context/AuthContext'
+import { afterSignIn } from '../lib/afterSignIn'
 import type { User } from '../types'
 
 export default function OAuthCallback() {
@@ -26,7 +27,7 @@ export default function OAuthCallback() {
     api.get<User>('/auth/me')
       .then(user => {
         login(token, user)
-        navigate('/dashboard')
+        navigate(afterSignIn())
       })
       .catch(() => {
         setAccessToken(null)

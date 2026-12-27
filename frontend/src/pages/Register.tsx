@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, googleSignInUrl } from '../api/client'
 import AuthPage from '../components/AuthPage'
 import { useAuth } from '../context/AuthContext'
+import { afterSignIn } from '../lib/afterSignIn'
 import { useSave } from '../lib/hooks'
 import type { User } from '../types'
 
@@ -15,14 +16,14 @@ export default function Register() {
   const [password, setPassword] = useState('')
   const [consent, setConsent] = useState(false)
   const { busy, error, save } = useSave()
-  if (user) return <Navigate to="/dashboard" replace />
+  if (user) return <Navigate to={afterSignIn()} replace />
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     await save(async () => {
       const r = await api.post<{ access_token: string; user: User }>('/auth/register', { name, email, password, consent, ref: params.get('ref')?.slice(0, 8) || null })
       login(r.access_token, r.user)
-      navigate('/dashboard')
+      navigate(afterSignIn())
     })
   }
   return (
