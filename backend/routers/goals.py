@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from auth.jwt import get_current_user
 from database import db
@@ -28,7 +30,11 @@ async def create_goal(body: GoalCreate, current_user: dict = Depends(get_current
 async def update_goal(
     goal_id: int, body: GoalUpdate, current_user: dict = Depends(get_current_user)
 ):
-    ok = await db.update_goal(current_user["id"], goal_id, body.model_dump(exclude_none=True))
+    changes = {
+        k: v for k, v in body.model_dump(exclude_unset=True).items()
+        if v is not None or k in ("target_date", "scheme_type", "institution", "scheme_notes")
+    }
+    ok = await db.update_goal(current_user["id"], goal_id, changes)
     if not ok:
         raise HTTPException(status_code=404, detail="Goal not found")
     row = await db.get_goal(current_user["id"], goal_id)
@@ -46,7 +52,7 @@ async def delete_goal(goal_id: int, current_user: dict = Depends(get_current_use
 async def deposit(
     goal_id: int, body: GoalDeposit, current_user: dict = Depends(get_current_user)
 ):
-    ok = await db.deposit_to_goal(current_user["id"], goal_id, body.amount)
+    ok = await db.deposit_to_goal(current_user["id"], goal_id, body.amount, body.on or date.today().isoformat())
     if not ok:
         raise HTTPException(status_code=404, detail="Goal not found")
     row = await db.get_goal(current_user["id"], goal_id)

@@ -11,8 +11,8 @@ from slowapi.errors import RateLimitExceeded
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request as StarletteRequest
 
-from database.db import init_db, seed_db, startup_db, shutdown_db
-from routers import auth, budgets, categories, charts, goals, household, profile, transactions
+from database.db import Refused, init_db, seed_db, startup_db, shutdown_db
+from routers import auth, bills, budgets, categories, charts, goals, household, profile, transactions
 from routers import splits
 from routers import export as export_router
 from routers import import_ as import_router
@@ -92,12 +92,10 @@ limiter = Limiter(key_func=get_remote_address)
 async def lifespan(app: FastAPI):
     secret = os.environ.get("SECRET_KEY", "")
     if not secret or secret == "change-me-in-production":
-        import warnings
-        warnings.warn(
-            "SECRET_KEY is not set or uses the insecure default. "
-            "Set the SECRET_KEY environment variable before deploying to production.",
-            stacklevel=2,
-        )
+        # With the public default anyone could sign in as anyone
+        if _IS_PROD:
+            raise RuntimeError("Set SECRET_KEY before running in production")
+        logger.warning("SECRET_KEY is not set; using the development default")
     await startup_db()
     await init_db()
     await seed_db()
@@ -115,6 +113,13 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+
+
+@app.exception_handler(Refused)
+async def refused(request: Request, exc: Refused):
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
     CORSMiddleware,
@@ -129,6 +134,7 @@ app.include_router(categories.router,       prefix="/api/categories",   tags=["c
 app.include_router(transactions.router,     prefix="/api/transactions",  tags=["transactions"])
 app.include_router(charts.router,           prefix="/api/charts",        tags=["charts"])
 app.include_router(budgets.router,          prefix="/api/budgets",       tags=["budgets"])
+app.include_router(bills.router,            prefix="/api/bills",         tags=["bills"])
 app.include_router(goals.router,            prefix="/api/goals",         tags=["goals"])
 app.include_router(household.router,        prefix="/api/household",     tags=["household"])
 app.include_router(profile.router,          prefix="/api/profile",       tags=["profile"])

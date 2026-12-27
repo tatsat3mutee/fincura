@@ -1,122 +1,165 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { AuthProvider, useAuth } from './context/AuthContext'
-import { pingBackend } from './api/client'
-import Sidebar from './components/Sidebar'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { api, pingBackend } from './api/client'
+import ConsentGate from './components/ConsentGate'
 import FincuraLogo from './components/FincuraLogo'
-import { ToastContainer } from './components/ToastContainer'
+import Icon from './components/Icon'
 import InstallBanner from './components/InstallBanner'
+import ScopeSwitch from './components/ScopeSwitch'
+import { ToastContainer } from './components/ToastContainer'
+import { AuthProvider, useAuth } from './context/AuthContext'
+import { keepInvite } from './lib/afterSignIn'
+import { forgetCategories, messageOf } from './lib/hooks'
+import { moveOldPlans } from './lib/oldPlans'
+import EntryEditor from './pages/EntryEditor'
+import Home from './pages/Home'
 import Landing from './pages/Landing'
-import Dashboard from './pages/Dashboard'
 import Login from './pages/Login'
-import Register from './pages/Register'
-import Transactions from './pages/Transactions'
-import OAuthCallback from './pages/OAuthCallback'
-import Goals from './pages/Goals'
-import Household from './pages/Household'
-import Profile from './pages/Profile'
-import Calculators from './pages/Calculators'
-import Splits from './pages/Splits'
-import Income from './pages/Income'
-import Import from './pages/Import'
-import VerifyEmail from './pages/VerifyEmail'
-import Budgets from './pages/Budgets'
-import Referral from './pages/Referral'
-import './styles/layout.css'
+import { useAppStore } from './store/useAppStore'
+import type { Household as H, User } from './types'
+import './styles/app.css'
 
-function AppLayout({ children }: { children: ReactNode }) {
-  const [sidebarOpen, setSidebarOpen] = useState(false)
-  const location = useLocation()
+const Bills = lazy(() => import('./pages/Bills'))
+const Budgets = lazy(() => import('./pages/Budgets'))
+const Calculators = lazy(() => import('./pages/Calculators'))
+const Entries = lazy(() => import('./pages/Entries'))
+const Goals = lazy(() => import('./pages/Goals'))
+const Household = lazy(() => import('./pages/Household'))
+const Import = lazy(() => import('./pages/Import'))
+const Invite = lazy(() => import('./pages/Invite'))
+const Menu = lazy(() => import('./pages/Menu'))
+const OAuthCallback = lazy(() => import('./pages/OAuthCallback'))
+const Pay = lazy(() => import('./pages/Pay'))
+const Plan = lazy(() => import('./pages/Plan'))
+const Register = lazy(() => import('./pages/Register'))
+const Reports = lazy(() => import('./pages/Reports'))
+const Settings = lazy(() => import('./pages/Settings'))
+const Splits = lazy(() => import('./pages/Splits'))
+const VerifyEmail = lazy(() => import('./pages/VerifyEmail'))
+const Privacy = lazy(() => import('./pages/Legal').then(m => ({ default: m.Privacy })))
+const Terms = lazy(() => import('./pages/Legal').then(m => ({ default: m.Terms })))
+const ForgotPassword = lazy(() => import('./pages/ResetPassword').then(m => ({ default: m.ForgotPassword })))
+const ResetPassword = lazy(() => import('./pages/ResetPassword').then(m => ({ default: m.ResetPassword })))
 
-  function close() { setSidebarOpen(false) }
+const TOP: [string, string][] = [
+  ['/dashboard', 'Calendar'], ['/entries', 'Entries'], ['/bills', 'Bills'], ['/budgets', 'Budgets'],
+  ['/goals', 'Goals'], ['/splits', 'Splits'], ['/menu', 'More'],
+]
+/** Pages where the Mine/Home switch changes what is shown. */
+const SHARED = ['/dashboard', '/entries', '/budgets', '/reports']
 
-  return (
-    <div className="app-layout">
-      {/* Mobile top bar */}
-      <div className="mobile-topbar">
-        <span className="mobile-topbar-logo" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-          <FincuraLogo size={22} />
-          <span>Fincura</span>
-        </span>
-        <button
-          className={`mobile-menu-btn ${sidebarOpen ? 'open' : ''}`}
-          onClick={() => setSidebarOpen(v => !v)}
-          aria-label="Toggle menu"
-        >
-          <span /><span /><span />
-        </button>
-      </div>
+const waiting = <p className="app-loading">Loading</p>
 
-      {/* Overlay behind sidebar on mobile */}
-      <div
-        className={`sidebar-overlay ${sidebarOpen ? 'sidebar-overlay--visible' : ''}`}
-        onClick={close}
-      />
-
-      <Sidebar open={sidebarOpen} onNavClick={close} />
-      <main className="app-main" key={location.pathname}>{children}</main>
-    </div>
-  )
-}
-
-function PrivateRoute({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth()
-  if (loading) return <div className="app-loading">Loading…</div>
-  return user ? <AppLayout>{children}</AppLayout> : <Navigate to="/login" replace />
-}
-
-function WakeUpBanner() {
-  const [show, setShow] = useState(false)
-  const [done, setDone] = useState(false)
-  const pinged = useRef(false)
+function Frame() {
+  const { user, setUser, logout } = useAuth()
+  const { household, setHousehold, scope, setScope, adding, setAdding, addToast, changed } = useAppStore()
+  const { pathname } = useLocation()
+  const [resent, setResent] = useState(false)
+  const id = user!.id
 
   useEffect(() => {
-    if (pinged.current || !import.meta.env.VITE_API_URL) return
-    pinged.current = true
-    const timer = setTimeout(() => setShow(true), 1500)
-    pingBackend().then(() => {
-      clearTimeout(timer)
-      if (show) { setDone(true); setTimeout(() => setShow(false), 2000) }
-      else { clearTimeout(timer); setShow(false) }
-    })
-    return () => clearTimeout(timer)
-  }, [])
+    forgetCategories()
+    // 404 only means "not in a household"
+    api.get<H>('/household/me').then(setHousehold).catch(() => setHousehold(null))
+    moveOldPlans(id).then(moved => { if (moved) changed() })
+    return () => setHousehold(null)
+  }, [id, setHousehold, changed])
+  useEffect(() => { window.scrollTo(0, 0) }, [pathname]) // braces: newer browsers return a promise here
 
-  if (!show) return null
   return (
-    <div className="wakeup-banner">
-      <span className="wakeup-dot" />
-      {done ? '✓ Server ready' : 'Server waking up — first load may take ~30s…'}
+    <div className="app">
+      <header className="top-bar">
+        <Link className="brand" to="/dashboard"><FincuraLogo size={26} />Fincura</Link>
+        {SHARED.includes(pathname) && <ScopeSwitch household={household} scope={scope} onChange={setScope} />}
+        <nav className="top-nav" aria-label="Main">{TOP.map(([to, name]) => <NavLink key={to} to={to}>{name}</NavLink>)}</nav>
+      </header>
+      {!user!.email_verified && pathname === '/dashboard' && (
+        <div className="notice">
+          <span>Verify your email so you can get back in if you forget your password.</span>
+          <button className="link" disabled={resent} onClick={() => api.post('/auth/resend-verification', {}).then(() => setResent(true)).catch(e => addToast('error', messageOf(e)))}>
+            {resent ? 'Link sent' : 'Send the link again'}
+          </button>
+        </div>
+      )}
+      <InstallBanner />
+      <main><Suspense fallback={waiting}><Outlet /></Suspense></main>
+      <nav className="tab-bar" aria-label="Main">
+        <NavLink to="/dashboard"><Icon name="calendar" />Calendar</NavLink>
+        <NavLink to="/entries"><Icon name="entries" />Entries</NavLink>
+        <button className="tab-add" onClick={() => setAdding(true)} aria-label="Add an entry"><span><Icon name="plus" /></span></button>
+        <NavLink to="/bills"><Icon name="bills" />Bills</NavLink>
+        <NavLink to="/menu"><Icon name="more" />More</NavLink>
+      </nav>
+      {adding && <EntryEditor onClose={() => setAdding(false)} />}
+      {user!.needs_consent && <ConsentGate onAgree={async () => setUser(await api.post<User>('/auth/consent', {}))} onSignOut={logout} />}
     </div>
   )
+}
+
+function Private() {
+  const { user, loading } = useAuth()
+  const { pathname, search } = useLocation()
+  if (loading) return waiting
+  if (user) return <Frame />
+  keepInvite(pathname, search)
+  return <Navigate to="/login" replace />
+}
+
+/** Free hosting sleeps. Say so rather than look broken. */
+function WakeUp({ children }: { children: ReactNode }) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!import.meta.env.VITE_API_URL) return
+    const timer = setTimeout(() => setSlow(true), 2500)
+    pingBackend().then(() => { clearTimeout(timer); setSlow(false) })
+    return () => clearTimeout(timer)
+  }, [])
+  return <>{slow && <p className="notice" role="status" style={{ justifyContent: 'center', margin: 0 }}>Starting up. This can take half a minute.</p>}{children}</>
 }
 
 export default function App() {
   return (
     <BrowserRouter>
-      <WakeUpBanner />
-      <InstallBanner />
       <AuthProvider>
+        <WakeUp>
+          <Suspense fallback={waiting}>
+            <Routes>
+              <Route path="/" element={<Landing />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
+              <Route path="/forgot-password" element={<ForgotPassword />} />
+              <Route path="/reset-password" element={<ResetPassword />} />
+              <Route path="/verify-email" element={<VerifyEmail />} />
+              <Route path="/oauth-callback" element={<OAuthCallback />} />
+              <Route path="/privacy" element={<Privacy />} />
+              <Route path="/terms" element={<Terms />} />
+              <Route path="/pay" element={<Pay />} />
+              <Route element={<Private />}>
+                <Route path="/dashboard" element={<Home />} />
+                <Route path="/entries" element={<Entries />} />
+                <Route path="/bills" element={<Bills />} />
+                <Route path="/budgets" element={<Budgets />} />
+                <Route path="/plan" element={<Plan />} />
+                <Route path="/goals" element={<Goals />} />
+                <Route path="/splits" element={<Splits />} />
+                <Route path="/reports" element={<Reports />} />
+                <Route path="/import" element={<Import />} />
+                <Route path="/household" element={<Household />} />
+                <Route path="/calculators" element={<Calculators />} />
+                <Route path="/invite" element={<Invite />} />
+                <Route path="/settings" element={<Settings />} />
+                <Route path="/menu" element={<Menu />} />
+              </Route>
+              {/* Addresses people may have saved from the earlier version */}
+              <Route path="/transactions" element={<Navigate to="/entries" replace />} />
+              <Route path="/income" element={<Navigate to="/plan" replace />} />
+              <Route path="/profile" element={<Navigate to="/settings" replace />} />
+              <Route path="/referral" element={<Navigate to="/invite" replace />} />
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </Routes>
+          </Suspense>
+        </WakeUp>
         <ToastContainer />
-        <Routes>
-          <Route path="/" element={<Landing />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/oauth-callback" element={<OAuthCallback />} />
-          <Route path="/dashboard" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
-          <Route path="/transactions" element={<PrivateRoute><Transactions /></PrivateRoute>} />
-          <Route path="/income" element={<PrivateRoute><Income /></PrivateRoute>} />
-          <Route path="/budgets" element={<PrivateRoute><Budgets /></PrivateRoute>} />
-          <Route path="/goals" element={<PrivateRoute><Goals /></PrivateRoute>} />
-          <Route path="/household" element={<PrivateRoute><Household /></PrivateRoute>} />
-          <Route path="/profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
-          <Route path="/calculators" element={<PrivateRoute><Calculators /></PrivateRoute>} />
-          <Route path="/splits" element={<PrivateRoute><Splits /></PrivateRoute>} />
-          <Route path="/import" element={<PrivateRoute><Import /></PrivateRoute>} />
-          <Route path="/referral" element={<PrivateRoute><Referral /></PrivateRoute>} />
-          <Route path="/verify-email" element={<VerifyEmail />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
       </AuthProvider>
     </BrowserRouter>
   )

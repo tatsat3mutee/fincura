@@ -5,48 +5,54 @@ from fastapi import APIRouter, Depends, Query
 
 from auth.jwt import get_current_user
 from database import db
+from schemas.models import IsoDate, Month, Scope
 
 router = APIRouter()
 
 
-def _current_month() -> str:
-    return date.today().strftime("%Y-%m")
+def user_today(
+    today: IsoDate | None = Query(None, description="The person's local date; the server may be a day behind"),
+) -> date:
+    return date.fromisoformat(today) if today else date.today()
+
+
+@router.get("/calendar")
+async def month_calendar(
+    scope: Scope = "mine", month: Month | None = Query(None),
+    today: date = Depends(user_today), current_user=Depends(get_current_user),
+):
+    return await db.get_calendar(current_user["id"], scope, month, today)
 
 
 @router.get("/summary")
-async def summary(month: str | None = Query(None), current_user=Depends(get_current_user)):
-    return await db.get_monthly_summary(current_user["id"], month or _current_month())
+async def summary(
+    month: Month | None = Query(None), today: date = Depends(user_today),
+    current_user=Depends(get_current_user),
+):
+    month = month or await db.current_month(current_user["id"], today)
+    return await db.get_monthly_summary(current_user["id"], month)
 
 
 @router.get("/monthly-trend")
-async def monthly_trend(months: int = Query(6, ge=1, le=24), current_user=Depends(get_current_user)):
-    today = date.today()
-    month_list: list[str] = []
-    for i in range(months - 1, -1, -1):
-        year = today.year
-        mo = today.month - i
-        while mo <= 0:
-            mo += 12
-            year -= 1
-        month_list.append(f"{year:04d}-{mo:02d}")
-
-    rows = await db.get_monthly_trend(current_user["id"], months)
-    data: dict[str, dict] = {m: {"income": 0.0, "expense": 0.0} for m in month_list}
-    for row in rows:
-        if row["month"] in data:
-            data[row["month"]][row["type"]] = row["total"]
-
-    labels = [calendar.month_abbr[int(m.split("-")[1])] for m in month_list]
+async def monthly_trend(
+    months: int = Query(6, ge=1, le=24), today: date = Depends(user_today),
+    current_user=Depends(get_current_user),
+):
+    rows = await db.get_monthly_trend(current_user["id"], months, today)
     return {
-        "labels": labels,
-        "income": [data[m]["income"] for m in month_list],
-        "expense": [data[m]["expense"] for m in month_list],
+        "labels": [calendar.month_abbr[int(r["month"][5:])] for r in rows],
+        "income": [r["income"] for r in rows],
+        "expense": [r["expense"] for r in rows],
     }
 
 
 @router.get("/category-breakdown")
-async def category_breakdown(month: str | None = Query(None), current_user=Depends(get_current_user)):
-    rows = await db.get_category_breakdown(current_user["id"], month or _current_month())
+async def category_breakdown(
+    month: Month | None = Query(None), scope: Scope = "mine", today: date = Depends(user_today),
+    current_user=Depends(get_current_user),
+):
+    month = month or await db.current_month(current_user["id"], today, scope)
+    rows = await db.get_category_breakdown(current_user["id"], month, scope)
     return {
         "labels": [r["name"] for r in rows],
         "amounts": [r["total"] for r in rows],
@@ -56,17 +62,13 @@ async def category_breakdown(month: str | None = Query(None), current_user=Depen
 
 
 @router.get("/daily-spend")
-async def daily_spend(month: str | None = Query(None), current_user=Depends(get_current_user)):
-    m = month or _current_month()
-    year, mo = int(m.split("-")[0]), int(m.split("-")[1])
-    num_days = calendar.monthrange(year, mo)[1]
-
-    rows = await db.get_daily_spend(current_user["id"], m)
-    day_data: dict[str, float] = {str(i).zfill(2): 0.0 for i in range(1, num_days + 1)}
-    for row in rows:
-        day_data[row["day"]] = row["total"]
-
+async def daily_spend(
+    month: Month | None = Query(None), today: date = Depends(user_today),
+    current_user=Depends(get_current_user),
+):
+    month = month or await db.current_month(current_user["id"], today)
+    rows = await db.get_daily_spend(current_user["id"], month)
     return {
-        "labels": [str(i) for i in range(1, num_days + 1)],
-        "amounts": [day_data[str(i).zfill(2)] for i in range(1, num_days + 1)],
+        "labels": [str(int(r["date"][8:])) for r in rows],
+        "amounts": [r["total"] for r in rows],
     }

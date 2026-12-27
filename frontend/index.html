@@ -2,9 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="description" content="Fincura: free personal finance tracker. Track expenses, income, budgets, savings goals and split bills — no bank login needed." />
-    <meta name="theme-color" content="#2e7d52" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="A wall calendar for your money. Your month starts on payday, and Fincura shows what you can spend each day after rent and EMIs. No bank login, no SMS access." />
+    <meta name="theme-color" content="#fafaf9" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -12,24 +12,29 @@
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Fincura — Personal Finance Tracker" />
-    <meta property="og:description" content="Track every rupee. Set budgets, reach savings goals, split bills — free forever. No bank login required." />
-    <meta property="og:image" content="/icons/og-image.svg" />
+    <meta property="og:title" content="Fincura: your month starts on payday" />
+    <meta property="og:description" content="See what you can spend each day until your next salary, after rent and EMIs. No bank login, no SMS access." />
+    <meta property="og:image" content="/icons/og-image.png" />
     <meta property="og:site_name" content="Fincura" />
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Fincura — Personal Finance Tracker" />
-    <meta name="twitter:description" content="Track every rupee. Set budgets, reach savings goals, split bills — free forever. No bank login required." />
-    <meta name="twitter:image" content="/icons/og-image.svg" />
+    <meta name="twitter:title" content="Fincura: your month starts on payday" />
+    <meta name="twitter:description" content="See what you can spend each day until your next salary, after rent and EMIs. No bank login, no SMS access." />
+    <meta name="twitter:image" content="/icons/og-image.png" />
 
     <link rel="icon" type="image/svg+xml" href="/icons/icon-192.svg" />
     <link rel="manifest" href="/manifest.json" />
-    <link rel="apple-touch-icon" href="/icons/icon-512.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Fincura</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+    <script>
+      // Same rule as src/lib/theme.ts, run before the first paint so the page does not flash
+      try {
+        var t = localStorage.getItem('fincura_theme')
+        document.documentElement.dataset.theme =
+          t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

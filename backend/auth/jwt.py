@@ -1,7 +1,7 @@
 import os
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Depends, HTTPException, Request, Response, status
+from fastapi import Depends, HTTPException, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 
@@ -29,18 +29,18 @@ def create_access_token(user_id: int) -> str:
     )
 
 
-def create_refresh_token(user_id: int) -> str:
+def create_refresh_token(user) -> str:
     expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
     return jwt.encode(
-        {"sub": str(user_id), "exp": expire, "type": "refresh"},
+        {"sub": str(user["id"]), "exp": expire, "type": "refresh", "v": user["token_version"]},
         SECRET_KEY,
         algorithm=ALGORITHM,
     )
 
 
-def set_refresh_cookie(response: Response, user_id: int) -> None:
+def set_refresh_cookie(response: Response, user) -> None:
     """Set refresh token as httpOnly cookie, scoped to /api/auth/refresh."""
-    refresh_token = create_refresh_token(user_id)
+    refresh_token = create_refresh_token(user)
     response.set_cookie(
         key="refresh_token",
         value=refresh_token,

@@ -123,14 +123,14 @@ function FDCalc() {
   return (
     <div className="calc-body">
       <div className="calc-fields">
-        <label className="form-label">Principal (₹)<input type="number" min="1000" value={principal} onChange={e => setPrincipal(e.target.value)} className="form-input" /></label>
-        <label className="form-label">
+        <label className="field">Principal (₹)<input type="number" min="1000" value={principal} onChange={e => setPrincipal(e.target.value)} className="input" /></label>
+        <label className="field">
           Term
-          <select value={term} onChange={e => setTerm(e.target.value)} className="form-input">
+          <select value={term} onChange={e => setTerm(e.target.value)} className="input">
             {terms.map(t => <option key={t.years} value={t.years}>{t.label} @ {t.rate}% p.a.</option>)}
           </select>
         </label>
-        <p className="calc-note">Quarterly compounding · Post Office rates (Q1 FY 2024–25)</p>
+        <p className="calc-note">Quarterly compounding, Post Office rates (Q1 FY 2024–25)</p>
       </div>
       <Result {...res} />
     </div>
@@ -145,9 +145,9 @@ function RDCalc() {
   return (
     <div className="calc-body">
       <div className="calc-fields">
-        <label className="form-label">Monthly deposit (₹)<input type="number" min="100" value={monthly} onChange={e => setMonthly(e.target.value)} className="form-input" /></label>
-        <label className="form-label">Tenure (years)<input type="number" min="1" max="20" value={years} onChange={e => setYears(e.target.value)} className="form-input" /></label>
-        <p className="calc-note">Rate: {RATE}% p.a. · Quarterly compounding · Post Office RD</p>
+        <label className="field">Monthly deposit (₹)<input type="number" min="100" value={monthly} onChange={e => setMonthly(e.target.value)} className="input" /></label>
+        <label className="field">Tenure (years)<input type="number" min="1" max="20" value={years} onChange={e => setYears(e.target.value)} className="input" /></label>
+        <p className="calc-note">Rate: {RATE}% p.a., Quarterly compounding, Post Office RD</p>
       </div>
       <Result {...res} />
     </div>
@@ -162,9 +162,9 @@ function PPFCalc() {
   return (
     <div className="calc-body">
       <div className="calc-fields">
-        <label className="form-label">Annual deposit (₹, max ₹1.5L)<input type="number" min="500" max="150000" value={annual} onChange={e => setAnnual(e.target.value)} className="form-input" /></label>
-        <label className="form-label">Tenure (years, min 15)<input type="number" min="15" max="50" value={years} onChange={e => setYears(e.target.value)} className="form-input" /></label>
-        <p className="calc-note">Rate: {RATE}% p.a. · Annual compounding · Tax-free returns (EEE)</p>
+        <label className="field">Annual deposit (₹, max ₹1.5L)<input type="number" min="500" max="150000" value={annual} onChange={e => setAnnual(e.target.value)} className="input" /></label>
+        <label className="field">Tenure (years, min 15)<input type="number" min="15" max="50" value={years} onChange={e => setYears(e.target.value)} className="input" /></label>
+        <p className="calc-note">Rate: {RATE}% p.a., Annual compounding, Tax-free returns (EEE)</p>
       </div>
       <Result {...res} />
     </div>
@@ -178,8 +178,8 @@ function NSCCalc() {
   return (
     <div className="calc-body">
       <div className="calc-fields">
-        <label className="form-label">Investment (₹)<input type="number" min="1000" value={principal} onChange={e => setPrincipal(e.target.value)} className="form-input" /></label>
-        <p className="calc-note">Rate: {RATE}% p.a. · Annual compounding · Fixed 5-year term · Post Office NSC</p>
+        <label className="field">Investment (₹)<input type="number" min="1000" value={principal} onChange={e => setPrincipal(e.target.value)} className="input" /></label>
+        <p className="calc-note">Rate: {RATE}% p.a., Annual compounding, Fixed 5-year term, Post Office NSC</p>
       </div>
       <Result {...res} />
     </div>
@@ -193,8 +193,8 @@ function SCSSCalc() {
   return (
     <div className="calc-body">
       <div className="calc-fields">
-        <label className="form-label">Investment (₹, max ₹30L)<input type="number" min="1000" max="3000000" value={principal} onChange={e => setPrincipal(e.target.value)} className="form-input" /></label>
-        <p className="calc-note">Rate: {RATE}% p.a. · Quarterly payouts · 5-year term · For 60+ years · SCSS</p>
+        <label className="field">Investment (₹, max ₹30L)<input type="number" min="1000" max="3000000" value={principal} onChange={e => setPrincipal(e.target.value)} className="input" /></label>
+        <p className="calc-note">Rate: {RATE}% p.a., Quarterly payouts, 5-year term, For 60+ years, SCSS</p>
       </div>
       <Result {...res} extra={`Quarterly payout: ${fmt(parseFloat(principal) * RATE / 100 / 4)}`} />
     </div>
@@ -208,8 +208,8 @@ function SSYCalc() {
   return (
     <div className="calc-body">
       <div className="calc-fields">
-        <label className="form-label">Annual deposit (₹, max ₹1.5L)<input type="number" min="250" max="150000" value={annual} onChange={e => setAnnual(e.target.value)} className="form-input" /></label>
-        <p className="calc-note">Rate: {RATE}% p.a. · Deposit for 15 years · Matures at 21 years · Sukanya Samriddhi Yojana · EEE tax benefit</p>
+        <label className="field">Annual deposit (₹, max ₹1.5L)<input type="number" min="250" max="150000" value={annual} onChange={e => setAnnual(e.target.value)} className="input" /></label>
+        <p className="calc-note">Rate: {RATE}% p.a., Deposit for 15 years, Matures at 21 years, Sukanya Samriddhi Yojana, EEE tax benefit</p>
       </div>
       <Result {...res} />
     </div>
@@ -223,8 +223,8 @@ function KVPCalc() {
   return (
     <div className="calc-body">
       <div className="calc-fields">
-        <label className="form-label">Investment (₹)<input type="number" min="1000" value={principal} onChange={e => setPrincipal(e.target.value)} className="form-input" /></label>
-        <p className="calc-note">Rate: {RATE}% p.a. · Money doubles in ~{res.months} months · Kisan Vikas Patra</p>
+        <label className="field">Investment (₹)<input type="number" min="1000" value={principal} onChange={e => setPrincipal(e.target.value)} className="input" /></label>
+        <p className="calc-note">Rate: {RATE}% p.a., Money doubles in ~{res.months} months, Kisan Vikas Patra</p>
       </div>
       <Result {...res} extra={`Doubles in ~${res.months} months (${fmtN(res.months / 12)} years)`} />
     </div>
@@ -238,8 +238,8 @@ function MISCalc() {
   return (
     <div className="calc-body">
       <div className="calc-fields">
-        <label className="form-label">Investment (₹, max ₹9L single / ₹15L joint)<input type="number" min="1000" max="1500000" value={principal} onChange={e => setPrincipal(e.target.value)} className="form-input" /></label>
-        <p className="calc-note">Rate: {RATE}% p.a. · Monthly interest payout · 5-year term · Post Office MIS</p>
+        <label className="field">Investment (₹, max ₹9L single / ₹15L joint)<input type="number" min="1000" max="1500000" value={principal} onChange={e => setPrincipal(e.target.value)} className="input" /></label>
+        <p className="calc-note">Rate: {RATE}% p.a., Monthly interest payout, 5-year term, Post Office MIS</p>
       </div>
       <Result {...res} extra={`Monthly payout: ${fmt(res.monthlyInterest ?? 0)}`} />
     </div>
@@ -254,10 +254,10 @@ function SIPCalc() {
   return (
     <div className="calc-body">
       <div className="calc-fields">
-        <label className="form-label">Monthly SIP (₹)<input type="number" min="500" value={monthly} onChange={e => setMonthly(e.target.value)} className="form-input" /></label>
-        <label className="form-label">Expected annual return (%)<input type="number" min="1" max="50" step="0.1" value={rate} onChange={e => setRate(e.target.value)} className="form-input" /></label>
-        <label className="form-label">Duration (years)<input type="number" min="1" max="40" value={years} onChange={e => setYears(e.target.value)} className="form-input" /></label>
-        <p className="calc-note">Monthly compounding · Equity mutual funds historically 10–15% CAGR</p>
+        <label className="field">Monthly SIP (₹)<input type="number" min="500" value={monthly} onChange={e => setMonthly(e.target.value)} className="input" /></label>
+        <label className="field">Expected annual return (%)<input type="number" min="1" max="50" step="0.1" value={rate} onChange={e => setRate(e.target.value)} className="input" /></label>
+        <label className="field">Duration (years)<input type="number" min="1" max="40" value={years} onChange={e => setYears(e.target.value)} className="input" /></label>
+        <p className="calc-note">Monthly compounding, Returns are not guaranteed and can be negative</p>
       </div>
       <Result {...res} />
     </div>
@@ -272,10 +272,10 @@ function LumpsumCalc() {
   return (
     <div className="calc-body">
       <div className="calc-fields">
-        <label className="form-label">Lumpsum investment (₹)<input type="number" min="1000" value={principal} onChange={e => setPrincipal(e.target.value)} className="form-input" /></label>
-        <label className="form-label">Expected CAGR (%)<input type="number" min="1" max="50" step="0.1" value={rate} onChange={e => setRate(e.target.value)} className="form-input" /></label>
-        <label className="form-label">Duration (years)<input type="number" min="1" max="40" value={years} onChange={e => setYears(e.target.value)} className="form-input" /></label>
-        <p className="calc-note">Annual compounding · Stocks / direct equity / lumpsum mutual fund</p>
+        <label className="field">Lumpsum investment (₹)<input type="number" min="1000" value={principal} onChange={e => setPrincipal(e.target.value)} className="input" /></label>
+        <label className="field">Expected CAGR (%)<input type="number" min="1" max="50" step="0.1" value={rate} onChange={e => setRate(e.target.value)} className="input" /></label>
+        <label className="field">Duration (years)<input type="number" min="1" max="40" value={years} onChange={e => setYears(e.target.value)} className="input" /></label>
+        <p className="calc-note">Annual compounding, Stocks / direct equity / lumpsum mutual fund</p>
       </div>
       <Result {...res} />
     </div>
@@ -302,9 +302,9 @@ export default function Calculators() {
   const tab = TABS.find(t => t.id === active)!
 
   return (
-    <div className="calc-page">
-      <h1 className="page-title">Investment Calculators</h1>
-      <p className="calc-intro">Compare Indian savings instruments — rates as of FY 2024–25.</p>
+    <div className="sheet">
+      <h1>Calculators</h1>
+      <p className="lede" style={{ margin: '10px 0 20px' }}>These use the small savings rates from 2024–25. The government reviews them every quarter, so check the current rate with India Post or your bank. This is arithmetic, not advice.</p>
 
       <div className="calc-tabs">
         {TABS.map(t => (

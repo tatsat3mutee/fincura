@@ -1,334 +1,75 @@
+import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
+import Calendar from '../components/Calendar'
 import FincuraLogo from '../components/FincuraLogo'
+import MonthSummary from '../components/MonthSummary'
+import { useAuth } from '../context/AuthContext'
+import { monthOf, monthRange, monthYear, todayISO } from '../lib/months'
+import { sampleMonth } from '../lib/sampleMonth'
+import '../styles/calendar.css'
 import '../styles/landing.css'
 
-const FEATURES = [
-  {
-    icon: '📊',
-    color: '#e8f5ee',
-    name: 'Instant expense tracking',
-    desc: 'Log any transaction in seconds. 15 smart categories, auto-sorted by what you use most.',
-  },
-  {
-    icon: '🎯',
-    color: '#e8eaf6',
-    name: 'Proactive budgets',
-    desc: 'Set monthly limits per category. Get warned before you overspend — not after.',
-  },
-  {
-    icon: '💰',
-    color: '#fff8e1',
-    name: 'Savings goals',
-    desc: 'Create goals, track progress, celebrate milestones. Vacation, laptop, emergency fund.',
-  },
-  {
-    icon: '🤝',
-    color: '#fce4ec',
-    name: 'Household sharing',
-    desc: 'Invite your partner, roommates, or family. Shared transactions, split bills, one clear view.',
-  },
-  {
-    icon: '📈',
-    color: '#e3f2fd',
-    name: 'Visual insights',
-    desc: 'Spending trends, category breakdowns, monthly comparisons. See your habits at a glance.',
-  },
-  {
-    icon: '📤',
-    color: '#f3e5f5',
-    name: 'Export anytime',
-    desc: 'Download your data as CSV or PDF statements. Your data, always accessible.',
-  },
+const FEATURES: [string, string][] = [
+  ['Type it the way you say it', '“auto 120”, “chai 20 kal”, “rent 18k”. Fincura works out the amount, the day and the category, and remembers when you correct it.'],
+  ['Bills are kept aside', 'Rent, EMIs and school fees sit on the calendar. Your daily amount already leaves room for them.'],
+  ['Share home, keep the rest', 'You pick which entries your household sees. Shared budgets count only those. Everything else stays yours.'],
+  ['Bring in your bank statement', 'Add the PDF, Excel or CSV. Each payment gets a category, and ones you already added are set aside.'],
+  ['Get paid back', 'Split a bill and send each person a UPI QR code on WhatsApp. The money goes straight to your bank.'],
+  ['Leave whenever you like', 'Take everything out as a file, or delete your account yourself. No email to support needed.'],
 ]
 
-const STEPS = [
-  {
-    num: '01',
-    title: 'Create your free account',
-    desc: 'Sign up in 30 seconds. No bank login, no credit card, no subscription required.',
-  },
-  {
-    num: '02',
-    title: 'Log your transactions',
-    desc: 'Add income and expenses manually. Quick, private, and completely in your control.',
-  },
-  {
-    num: '03',
-    title: 'Watch the picture emerge',
-    desc: 'Budgets, goals, and charts update automatically. Know exactly where you stand.',
-  },
-]
-
-const TESTIMONIALS = [
-  {
-    quote: "Finally a finance app that doesn't ask for my bank password. I log everything in 2 minutes a day and actually understand my spending now.",
-    name: 'Priya S.',
-    role: 'Software Engineer, Bengaluru',
-    avatar: 'PS',
-  },
-  {
-    quote: 'My partner and I used to argue about money. Fincura showed us both the same picture — shared transactions changed everything.',
-    name: 'Arjun & Neha',
-    role: 'Couple, Mumbai',
-    avatar: 'AN',
-  },
-  {
-    quote: "I've tried 6 budget apps. This is the only one I still use after 4 months. Fast, simple, no nonsense.",
-    name: 'Rahul M.',
-    role: 'Freelancer, Delhi',
-    avatar: 'RM',
-  },
+const QUESTIONS: [string, string][] = [
+  ['Do you connect to my bank or read my SMS?', 'No. You type entries or add a statement yourself. Fincura never asks for a bank password, card number or UPI PIN.'],
+  ['Will you sell my data or offer me a loan?', 'No. There are no ads and no loan offers, and your spending is not passed to lenders.'],
+  ['What does it cost?', 'It is free during early access. If that changes, you will hear before it does, and you can take your data with you.'],
+  ['My salary comes on the last working day. Does that work?', 'Pick the 31st and shorter months start on their last day. If the date moves around, choose the earliest day it usually lands.'],
 ]
 
 export default function Landing() {
   const { user, loading } = useAuth()
+  const today = todayISO()
+  const [payday, setPayday] = useState(7)
+  const [day, setDay] = useState(today)
+  if (!loading && user) return <Navigate to="/dashboard" replace />
 
-  if (loading) return null
-  if (user) return <Navigate to="/dashboard" replace />
-
+  const month = monthOf(today, payday)
   return (
     <div className="landing">
-      {/* Nav */}
-      <nav className="landing-nav">
-        <span className="landing-nav-brand">
-          <FincuraLogo size={28} />
-          <span>Fincura</span>
-        </span>
-        <div className="landing-nav-actions">
-          <Link to="/login" className="landing-nav-link">Sign in</Link>
-          <Link to="/register" className="landing-nav-cta">Get started free</Link>
-        </div>
-      </nav>
+      <header className="top-bar">
+        <span className="brand"><FincuraLogo size={28} />Fincura</span>
+        <nav className="row" style={{ marginLeft: 'auto' }}><Link className="link" to="/login">Sign in</Link></nav>
+      </header>
 
-      {/* Hero */}
-      <section className="landing-hero">
-        <div className="landing-hero-inner">
-          <div className="landing-hero-text">
-            <span className="landing-badge">✦ Free forever · No bank login needed</span>
-            <h1 className="landing-headline">
-              Take control of{' '}
-              <span className="landing-headline-accent">every rupee</span>
-            </h1>
-            <p className="landing-subtext">
-              The personal finance tracker that's honest, fast, and actually enjoyable to use.
-              Track income, set budgets, hit your savings goals — alone or with your household.
-            </p>
-            <div className="landing-ctas">
-              <Link to="/register" className="landing-cta-primary">
-                Start tracking free →
-              </Link>
-              <Link to="/login" className="landing-cta-secondary">
-                Sign in
-              </Link>
+      <main>
+        <section className="hero">
+          <div className="hero-words">
+            <h1>Your month starts on payday. So should your budget.</h1>
+            <p>Fincura is a wall calendar for your money. It shows what you can spend each day until your next salary, after rent and EMIs.</p>
+            <Link className="btn btn--main" to="/register">Start your calendar</Link>
+            <p className="hero-small">Free in early access. No bank login, no SMS access.</p>
+            <div className="hero-pay">
+              <label htmlFor="payday">When does your salary come? Day {payday}</label>
+              <input id="payday" type="range" min={1} max={31} value={payday} onChange={e => { setPayday(Number(e.target.value)); setDay(today) }} />
+              <output htmlFor="payday">{monthYear(month)} is {monthRange(month, payday)}</output>
             </div>
-            <div className="landing-trust">
-              <span className="landing-trust-item">✓ Free to use</span>
-              <span className="landing-trust-item">✓ No bank connections</span>
-              <span className="landing-trust-item">✓ Private by design</span>
-            </div>
+            <MonthSummary sheet={sampleMonth(today, payday)} currency="INR" />
           </div>
-
-          {/* Mock dashboard */}
-          <div className="landing-preview">
-            <div className="landing-preview-bar">
-              <div className="landing-preview-dot" style={{ background: '#ff5f57' }} />
-              <div className="landing-preview-dot" style={{ background: '#ffbd2e' }} />
-              <div className="landing-preview-dot" style={{ background: '#28c840' }} />
-              <span className="landing-preview-title">Fincura · May 2026</span>
-            </div>
-            <div className="landing-preview-body">
-              <div className="landing-preview-stats">
-                <div className="landing-stat">
-                  <div className="landing-stat-label">Income</div>
-                  <div className="landing-stat-value landing-stat-value--income">₹52,000</div>
-                </div>
-                <div className="landing-stat">
-                  <div className="landing-stat-label">Spent</div>
-                  <div className="landing-stat-value landing-stat-value--expense">₹31,450</div>
-                </div>
-                <div className="landing-stat">
-                  <div className="landing-stat-label">Saved</div>
-                  <div className="landing-stat-value landing-stat-value--saved">₹20,550</div>
-                </div>
-              </div>
-
-              <div className="landing-preview-chart">
-                <div className="landing-chart-label">Spend by category</div>
-                <div className="landing-chart-bars">
-                  <div className="landing-chart-row">
-                    <span className="landing-chart-cat">Food</span>
-                    <div className="landing-chart-track">
-                      <div className="landing-chart-fill" style={{ width: '72%', background: 'var(--income)' }} />
-                    </div>
-                    <span className="landing-chart-amt">₹8,640</span>
-                  </div>
-                  <div className="landing-chart-row">
-                    <span className="landing-chart-cat">Rent</span>
-                    <div className="landing-chart-track">
-                      <div className="landing-chart-fill" style={{ width: '58%', background: '#f59e0b' }} />
-                    </div>
-                    <span className="landing-chart-amt">₹7,000</span>
-                  </div>
-                  <div className="landing-chart-row">
-                    <span className="landing-chart-cat">Travel</span>
-                    <div className="landing-chart-track">
-                      <div className="landing-chart-fill" style={{ width: '35%', background: '#3b82f6' }} />
-                    </div>
-                    <span className="landing-chart-amt">₹4,200</span>
-                  </div>
-                  <div className="landing-chart-row">
-                    <span className="landing-chart-cat">Shopping</span>
-                    <div className="landing-chart-track">
-                      <div className="landing-chart-fill" style={{ width: '24%', background: 'var(--expense)' }} />
-                    </div>
-                    <span className="landing-chart-amt">₹2,900</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="landing-preview-txns">
-                <div className="landing-txn">
-                  <span className="landing-txn-icon">🛒</span>
-                  <span className="landing-txn-name">Grocery store</span>
-                  <span className="landing-txn-amt landing-txn-amt--expense">−₹1,240</span>
-                </div>
-                <div className="landing-txn">
-                  <span className="landing-txn-icon">💼</span>
-                  <span className="landing-txn-name">Salary — May</span>
-                  <span className="landing-txn-amt landing-txn-amt--income">+₹52,000</span>
-                </div>
-                <div className="landing-txn">
-                  <span className="landing-txn-icon">🚌</span>
-                  <span className="landing-txn-name">Metro card top-up</span>
-                  <span className="landing-txn-amt landing-txn-amt--expense">−₹500</span>
-                </div>
-              </div>
-            </div>
+          <div>
+            <Calendar sheet={sampleMonth(today, payday)} currency="INR" owner="Sample month" selected={day} onSelect={setDay} onMonth={() => {}} />
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Stats bar */}
-      <div className="landing-stats-bar">
-        <div className="landing-stats-bar-inner">
-          <div className="landing-stat-pill">
-            <span className="landing-stat-pill-num">₹0</span>
-            <span className="landing-stat-pill-label">Cost, ever</span>
+        <section className="sheet">
+          <h2>What it does</h2>
+          <dl className="features">{FEATURES.map(([t, d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}</dl>
+          <div className="block">
+            <h2>Fair questions</h2>
+            <dl className="features">{QUESTIONS.map(([t, d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}</dl>
           </div>
-          <div className="landing-stat-divider" />
-          <div className="landing-stat-pill">
-            <span className="landing-stat-pill-num">30 sec</span>
-            <span className="landing-stat-pill-label">To log a transaction</span>
-          </div>
-          <div className="landing-stat-divider" />
-          <div className="landing-stat-pill">
-            <span className="landing-stat-pill-num">15</span>
-            <span className="landing-stat-pill-label">Smart categories</span>
-          </div>
-          <div className="landing-stat-divider" />
-          <div className="landing-stat-pill">
-            <span className="landing-stat-pill-num">100%</span>
-            <span className="landing-stat-pill-label">Private, no bank access</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Features */}
-      <section className="landing-features">
-        <div className="landing-section-label">Features</div>
-        <h2 className="landing-features-title">Everything you actually need</h2>
-        <p className="landing-features-sub">
-          No bank connections that break. No overwhelming dashboards. Just fast, honest tracking that works.
-        </p>
-        <div className="landing-feature-grid">
-          {FEATURES.map(f => (
-            <div key={f.name} className="landing-feature-card">
-              <span className="landing-feature-icon" style={{ background: f.color }}>{f.icon}</span>
-              <div className="landing-feature-name">{f.name}</div>
-              <div className="landing-feature-desc">{f.desc}</div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* How it works */}
-      <section className="landing-how">
-        <div className="landing-section-label">How it works</div>
-        <h2 className="landing-how-title">Up and running in minutes</h2>
-        <p className="landing-how-sub">No setup friction. No integrations to break. Just open and start.</p>
-        <div className="landing-steps">
-          {STEPS.map(s => (
-            <div key={s.num} className="landing-step">
-              <div className="landing-step-num">{s.num}</div>
-              <div className="landing-step-title">{s.title}</div>
-              <div className="landing-step-desc">{s.desc}</div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Testimonials */}
-      <section className="landing-testimonials">
-        <div className="landing-section-label">Stories</div>
-        <h2 className="landing-testimonials-title">Loved by people who track carefully</h2>
-        <div className="landing-testimonials-grid">
-          {TESTIMONIALS.map(t => (
-            <div key={t.name} className="landing-testimonial-card">
-              <p className="landing-testimonial-quote">"{t.quote}"</p>
-              <div className="landing-testimonial-author">
-                <div className="landing-testimonial-avatar">{t.avatar}</div>
-                <div>
-                  <div className="landing-testimonial-name">{t.name}</div>
-                  <div className="landing-testimonial-role">{t.role}</div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Who it's for */}
-      <section className="landing-who">
-        <h2 className="landing-who-title">Built for real life</h2>
-        <p className="landing-who-sub">
-          Solo or together. Fincura works for how you actually spend and save.
-        </p>
-        <div className="landing-who-pills">
-          <span className="landing-who-pill">👤 Individuals</span>
-          <span className="landing-who-pill">💑 Couples</span>
-          <span className="landing-who-pill">👨‍👩‍👧 Families</span>
-          <span className="landing-who-pill">🏠 Roommates</span>
-          <span className="landing-who-pill">💼 Freelancers</span>
-        </div>
-        <Link to="/register" className="landing-who-cta">
-          Create your free account →
-        </Link>
-      </section>
-
-      {/* Final CTA */}
-      <section className="landing-final-cta">
-        <h2 className="landing-final-cta-title">
-          Start tracking today.<br />
-          It takes 30 seconds.
-        </h2>
-        <p className="landing-final-cta-sub">Free forever. No bank login. No hidden charges.</p>
-        <Link to="/register" className="landing-cta-primary landing-cta-primary--large">
-          Get started — it's free →
-        </Link>
-      </section>
-
-      <footer className="landing-footer">
-        <div className="landing-footer-inner">
-          <span className="landing-footer-brand">
-            <FincuraLogo size={20} />
-            Fincura
-          </span>
-          <span className="landing-footer-copy">
-            © {new Date().getFullYear()} Fincura · Track every rupee. Own your finances.
-          </span>
-        </div>
-      </footer>
+          <br /><Link className="btn btn--main" style={{ marginTop: 20 }} to="/register">Start your calendar</Link>
+        </section>
+      </main>
+      <footer className="row"><Link className="link" to="/privacy">Privacy</Link><Link className="link" to="/terms">Terms</Link></footer>
     </div>
   )
 }

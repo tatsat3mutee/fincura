@@ -1,28 +1,20 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+
 from fastapi import APIRouter, Depends
+
 from auth.jwt import get_current_user
-from database.db import get_db
+from database import db
+from routers.charts import user_today
 
 router = APIRouter()
 
 
 @router.get("/recurring/detect")
-async def detect_recurring(current_user=Depends(get_current_user)):
-    """Detect recurring transaction patterns from the last 90 days."""
-    user_id = current_user["id"]
-    cutoff = (date.today() - timedelta(days=90)).isoformat()
-
-    async with get_db() as conn:
-        cur = await conn.execute(
-            "SELECT t.id, t.category_id, t.amount, t.note, t.txn_date, t.type,"
-            " c.name as category_name"
-            " FROM transactions t JOIN categories c ON t.category_id = c.id"
-            " WHERE t.user_id = ? AND t.txn_date >= ? AND t.is_recurring = 0"
-            " ORDER BY t.txn_date",
-            (user_id, cutoff),
-        )
-        rows = await cur.fetchall()
+async def detect_recurring(today: date = Depends(user_today), current_user=Depends(get_current_user)):
+    """Entries from the last 100 days that repeat and are not already part of a bill."""
+    rows = await db.get_recent_unmarked(current_user["id"], (today - timedelta(days=100)).isoformat())
+    known = {b["name"].strip().lower() for b in await db.get_bills(current_user["id"])}
 
     groups: dict = defaultdict(list)
     for row in rows:
@@ -35,7 +27,7 @@ async def detect_recurring(current_user=Depends(get_current_user)):
 
     candidates = []
     for (cat_id, amount, note), txns in groups.items():
-        if len(txns) < 2:
+        if len(txns) < 3 or note in known:
             continue
         dates = sorted(datetime.fromisoformat(t["txn_date"]) for t in txns)
         gaps = [(dates[i + 1] - dates[i]).days for i in range(len(dates) - 1)]

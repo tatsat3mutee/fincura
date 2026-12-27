@@ -1,30 +1,25 @@
 import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { useAppStore, type Toast } from '../store/useAppStore'
 
 export function ToastContainer() {
   const toasts = useAppStore((s) => s.toasts)
-  const removeToast = useAppStore((s) => s.removeToast)
-
-  if (toasts.length === 0) return null
-
-  return (
-    <div className="toast-container">
-      {toasts.map((t) => (
-        <ToastItem key={t.id} toast={t} onRemove={removeToast} />
-      ))}
-    </div>
+  return createPortal(
+    <div className="toast-container" role="status">{toasts.map(t => <Item key={t.id} toast={t} />)}</div>,
+    document.body,
   )
 }
 
-function ToastItem({ toast, onRemove }: { toast: Toast; onRemove: (id: string) => void }) {
+function Item({ toast }: { toast: Toast }) {
+  const remove = useAppStore((s) => s.removeToast)
   useEffect(() => {
-    const timer = setTimeout(() => onRemove(toast.id), 4000)
+    const timer = setTimeout(() => remove(toast.id), toast.undo ? 8000 : 4500)
     return () => clearTimeout(timer)
-  }, [toast.id, onRemove])
-
+  }, [toast, remove])
   return (
-    <div className={`toast toast--${toast.type}`} onClick={() => onRemove(toast.id)} role="alert">
-      {toast.message}
+    <div className={`toast toast--${toast.type}`}>
+      <span>{toast.message}</span>
+      <button onClick={() => { toast.undo?.(); remove(toast.id) }}>{toast.undo ? 'Undo' : 'Close'}</button>
     </div>
   )
 }

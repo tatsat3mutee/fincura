@@ -1,23 +1,21 @@
-import logging
+import hashlib
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
-import bcrypt
 import httpx
-import resend as _resend
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 
-logger = logging.getLogger(__name__)
 from jose import JWTError, jwt
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
+from auth.passwords import hash_password, verify_password
 from auth.jwt import (
     ALGORITHM, SECRET_KEY,
-    create_access_token, create_refresh_token,
+    create_access_token,
     set_refresh_cookie, clear_auth_cookies,
     get_current_user,
 )
@@ -28,10 +26,16 @@ from database.db import (
     get_user_by_google_id,
     get_user_by_id,
     link_google_account,
+    reset_password,
+    set_consent,
+    set_reset_token,
     set_verification_token,
     verify_email_token,
 )
-from schemas.models import TokenOut, UserLogin, UserOut, UserRegister, ResendVerificationBody
+from schemas.models import (
+    CONSENT_VERSION, ForgotPassword, ResendVerificationBody, ResetPassword, TokenOut, UserLogin, UserOut, UserRegister,
+)
+from services import mailer
 
 router = APIRouter()
 _limiter = Limiter(key_func=get_remote_address)
@@ -42,59 +46,24 @@ GOOGLE_REDIRECT_URI = os.environ.get(
     "GOOGLE_REDIRECT_URI", "http://localhost:8000/api/auth/google/callback"
 )
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
-RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
-FROM_EMAIL = os.environ.get("FROM_EMAIL", "noreply@fincura.app")
-if RESEND_API_KEY:
-    _resend.api_key = RESEND_API_KEY
 
 _GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 _GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo"
 
 
-def _hash_password(plain: str) -> str:
-    return bcrypt.hashpw(plain.encode(), bcrypt.gensalt(rounds=12)).decode()
+def _expires(hours: int) -> str:
+    return (datetime.now(timezone.utc) + timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def _verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode(), hashed.encode())
-
-
-async def _send_verification_email(user_id: int, email: str, name: str) -> None:
-    """Send email verification link via Resend. Silently skips if RESEND_API_KEY not configured."""
-    if not RESEND_API_KEY:
-        logger.warning("RESEND_API_KEY not set — skipping verification email for user %s", user_id)
-        return
+async def _send_verification_email(user_id: int, email: str, name: str) -> bool:
     token = secrets.token_urlsafe(32)
-    expires = (datetime.now(timezone.utc) + timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
-    await set_verification_token(user_id, token, expires)
-    verify_url = f"{FRONTEND_URL}/verify-email?token={token}"
-    try:
-        result = _resend.Emails.send({
-            "from": FROM_EMAIL,
-            "to": email,
-            "subject": "Verify your Fincura account",
-            "html": (
-                f"<p>Hi {name},</p>"
-                f"<p>Click the link below to verify your email address. "
-                f"This link expires in 24 hours.</p>"
-                f"<p><a href='{verify_url}'>Verify email</a></p>"
-                f"<p>If you didn't create a Fincura account, you can safely ignore this email.</p>"
-            ),
-        })
-        logger.info("Verification email sent to %s — id: %s", email, getattr(result, "id", result))
-    except Exception as exc:
-        logger.error("Failed to send verification email to %s: %s", email, exc)
-
-
-def _user_out(row) -> UserOut:
-    return UserOut(
-        id=row["id"],
-        name=row["name"],
-        email=row["email"],
-        currency=row["currency"],
-        created_at=row["created_at"],
-        email_verified=bool(row["email_verified"]),
+    await set_verification_token(user_id, token, _expires(24))
+    return await mailer.send(
+        email, "Verify your Fincura account", name,
+        "Click the link below to verify your email address. It works for 24 hours.",
+        f"{FRONTEND_URL}/verify-email?token={token}", "Verify email",
+        "If you didn't create a Fincura account, ignore this email.",
     )
 
 
@@ -103,11 +72,14 @@ def _user_out(row) -> UserOut:
 async def register(request: Request, response: Response, body: UserRegister):
     if await get_user_by_email(body.email):
         raise HTTPException(status_code=409, detail="Email already registered")
-    user_id = await create_user(body.name, body.email, _hash_password(body.password))
+    user_id = await create_user(
+        body.name, body.email, hash_password(body.password),
+        consent_version=CONSENT_VERSION, referred_by=body.ref,
+    )
     user = await get_user_by_id(user_id)
     await _send_verification_email(user_id, body.email, body.name)
-    set_refresh_cookie(response, user_id)
-    return TokenOut(access_token=create_access_token(user_id), user=_user_out(user))
+    set_refresh_cookie(response, user)
+    return TokenOut(access_token=create_access_token(user_id), user=UserOut.from_row(user))
 
 
 @router.post("/login", response_model=TokenOut)
@@ -120,15 +92,15 @@ async def login(request: Request, response: Response, body: UserLogin):
         raise HTTPException(
             status_code=400, detail="This account uses Google Sign-In. Please use 'Continue with Google'."
         )
-    if not _verify_password(body.password, user["password_hash"]):
+    if not verify_password(body.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
-    set_refresh_cookie(response, user["id"])
-    return TokenOut(access_token=create_access_token(user["id"]), user=_user_out(user))
+    set_refresh_cookie(response, user)
+    return TokenOut(access_token=create_access_token(user["id"]), user=UserOut.from_row(user))
 
 
 @router.get("/me", response_model=UserOut)
 async def me(current_user=Depends(get_current_user)):
-    return _user_out(current_user)
+    return UserOut.from_row(current_user)
 
 
 @router.post("/refresh")
@@ -150,12 +122,12 @@ async def refresh_token(request: Request, response: Response):
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
 
     user = await get_user_by_id(user_id)
-    if not user:
-        raise HTTPException(status_code=401, detail="User not found")
+    if not user or payload.get("v", 0) != user["token_version"]:
+        raise HTTPException(status_code=401, detail="Please sign in again")
 
     # Rotate: issue new refresh cookie + new access token
-    set_refresh_cookie(response, user_id)
-    return TokenOut(access_token=create_access_token(user_id), user=_user_out(user))
+    set_refresh_cookie(response, user)
+    return TokenOut(access_token=create_access_token(user_id), user=UserOut.from_row(user))
 
 
 @router.post("/logout")
@@ -179,7 +151,8 @@ async def resend_verification(request: Request, current_user=Depends(get_current
     """Re-send verification email to the logged-in user if not yet verified."""
     if current_user["email_verified"]:
         return {"message": "Already verified"}
-    await _send_verification_email(current_user["id"], current_user["email"], current_user["name"])
+    if not await _send_verification_email(current_user["id"], current_user["email"], current_user["name"]):
+        raise HTTPException(status_code=503, detail="We could not send the email. Try again in a few minutes.")
     return {"message": "Verification email sent"}
 
 
@@ -197,6 +170,39 @@ async def resend_verification_public(request: Request, body: ResendVerificationB
         return _GENERIC
     await _send_verification_email(user["id"], user["email"], user["name"])
     return _GENERIC
+
+
+@router.post("/forgot-password")
+@_limiter.limit("5/minute")
+async def forgot_password(request: Request, body: ForgotPassword):
+    """Always answers the same, so nobody can use it to find out who has an account."""
+    user = await get_user_by_email(body.email)
+    if user:
+        token = secrets.token_urlsafe(32)
+        await set_reset_token(user["id"], hashlib.sha256(token.encode()).hexdigest(), _expires(1))
+        await mailer.send(
+            user["email"], "Reset your Fincura password", user["name"],
+            "Someone asked to reset the password for this account. The link works once, for 1 hour.",
+            f"{FRONTEND_URL}/reset-password?token={token}", "Choose a new password",
+            "If it wasn't you, ignore this email. Your password has not changed.",
+        )
+    return {"message": "If that email has an account, a reset link is on its way."}
+
+
+@router.post("/reset-password")
+@_limiter.limit("10/minute")
+async def do_reset_password(request: Request, body: ResetPassword):
+    token_hash = hashlib.sha256(body.token.encode()).hexdigest()
+    if not await reset_password(token_hash, hash_password(body.password)):
+        raise HTTPException(status_code=400, detail="This link has expired or was already used. Ask for a new one.")
+    return {"message": "Password changed. Sign in with your new password."}
+
+
+@router.post("/consent", response_model=UserOut)
+async def give_consent(current_user=Depends(get_current_user)):
+    """For Google accounts, and for everyone when the notice changes."""
+    await set_consent(current_user["id"], CONSENT_VERSION)
+    return UserOut.from_row(await get_user_by_id(current_user["id"]))
 
 
 # ── Google OAuth ──────────────────────────────────────────────────────────────
@@ -221,8 +227,8 @@ async def google_login():
 
 
 @router.get("/google/callback")
-async def google_callback(code: str, state: str, error: str | None = None):
-    if error:
+async def google_callback(code: str = "", state: str = "", error: str | None = None):
+    if error or not code:
         return RedirectResponse(f"{FRONTEND_URL}/login?error=google_cancelled")
     if not GOOGLE_CLIENT_ID:
         return RedirectResponse(f"{FRONTEND_URL}/login?error=not_configured")
@@ -253,6 +259,8 @@ async def google_callback(code: str, state: str, error: str | None = None):
     except Exception:
         return RedirectResponse(f"{FRONTEND_URL}/login?error=network_error")
 
+    if not userinfo.get("verified_email"):
+        return RedirectResponse(f"{FRONTEND_URL}/login?error=oauth_failed")
     google_id: str = userinfo["id"]
     email: str = userinfo["email"]
     name: str = userinfo.get("name", email.split("@")[0])
@@ -262,6 +270,7 @@ async def google_callback(code: str, state: str, error: str | None = None):
         user = await get_user_by_email(email)
         if user:
             await link_google_account(user["id"], google_id)
+            user = await get_user_by_id(user["id"])
         else:
             uid = await create_google_user(name, email, google_id)
             user = await get_user_by_id(uid)
@@ -270,5 +279,5 @@ async def google_callback(code: str, state: str, error: str | None = None):
     # Refresh cookie is set so the frontend can silently renew access tokens
     access_token = create_access_token(user["id"])
     redirect = RedirectResponse(f"{FRONTEND_URL}/oauth-callback?token={access_token}")
-    set_refresh_cookie(redirect, user["id"])
+    set_refresh_cookie(redirect, user)
     return redirect

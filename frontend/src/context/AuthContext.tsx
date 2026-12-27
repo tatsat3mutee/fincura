@@ -1,19 +1,12 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { api, setAccessToken, attemptTokenRefresh } from '../api/client'
-
-export interface User {
-  id: number
-  name: string
-  email: string
-  currency: string
-  created_at: string
-  email_verified: boolean
-}
+import type { User } from '../types'
 
 interface AuthState {
   user: User | null
   loading: boolean
   login: (accessToken: string, user: User) => void
+  setUser: (user: User) => void
   logout: () => Promise<void>
 }
 
@@ -52,7 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, setUser, logout }}>
       {children}
     </AuthContext.Provider>
   )

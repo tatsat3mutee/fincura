@@ -1,66 +1,70 @@
 {
   "name": "Fincura",
   "short_name": "Fincura",
-  "description": "Personal finance tracker for individuals, couples, and families. Track expenses, set budgets, reach savings goals.",
-  "start_url": "/",
+  "description": "A wall calendar for your money. Your month starts on payday.",
+  "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f7f5f0",
-  "theme_color": "#2e7d52",
-  "orientation": "portrait-primary",
+  "background_color": "#fafaf9",
+  "theme_color": "#fafaf9",
   "icons": [
     {
-      "src": "/icons/icon-192.svg",
+      "src": "/icons/icon-192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.svg",
+      "src": "/icons/icon-512.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "maskable"
     }
   ],
-  "categories": ["finance", "productivity"],
-  "screenshots": [
-    {
-      "src": "/icons/og-image.svg",
-      "sizes": "1200x630",
-      "type": "image/svg+xml",
-      "form_factor": "wide"
-    }
+  "categories": [
+    "finance",
+    "productivity"
   ],
   "shortcuts": [
     {
-      "name": "Dashboard",
+      "name": "Calendar",
       "url": "/dashboard",
-      "icons": [{
-        "src": "/icons/icon-192.svg",
-        "sizes": "any",
-        "type": "image/svg+xml"
-      }],
-      "description": "View your financial overview"
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
-      "name": "Add Transaction",
-      "url": "/transactions",
-      "icons": [{
-        "src": "/icons/icon-192.svg",
-        "sizes": "any",
-        "type": "image/svg+xml"
-      }],
-      "description": "Log income or expense"
+      "name": "Entries",
+      "url": "/entries",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
-      "name": "Budgets",
-      "url": "/budgets",
-      "icons": [{
-        "src": "/icons/icon-192.svg",
-        "sizes": "any",
-        "type": "image/svg+xml"
-      }],
-      "description": "Set and track budgets"
+      "name": "Bills",
+      "url": "/bills",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
-  ]
+  ],
+  "id": "/"
 }

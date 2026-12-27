@@ -1,245 +1,98 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { api } from '../api/client'
-import { useAuth } from '../context/AuthContext'
+import Budget from '../components/Budget'
+import CategoryPicker from '../components/CategoryPicker'
+import Dialog from '../components/Dialog'
+import MonthNav from '../components/MonthNav'
+import { messageOf, useLoad, useMonth, useSave } from '../lib/hooks'
 import { useAppStore } from '../store/useAppStore'
-import BudgetBar from '../components/BudgetBar'
-import type { Budget, Category } from '../types'
-import '../styles/budgets.css'
+import type { Budget as B } from '../types'
+import { money } from '../types'
 
-const PERIOD_OPTIONS = [
-  { value: 1,  label: '1 month' },
-  { value: 2,  label: '2 months' },
-  { value: 3,  label: '3 months' },
-  { value: 6,  label: '6 months' },
-  { value: 12, label: '1 year' },
-]
-
-interface Toast { id: number; msg: string; level: 'warn' | 'danger' }
+const PERIODS: Record<number, string> = { 1: 'One month', 2: '2 months', 3: '3 months', 6: '6 months', 12: 'One year' }
 
 export default function Budgets() {
-  const { user } = useAuth()
-  const currency = user?.currency ?? 'INR'
-  const month = useAppStore((s) => s.selectedMonth)
-  const setMonth = useAppStore((s) => s.setSelectedMonth)
-  const [budgets, setBudgets] = useState<Budget[]>([])
-  const [categories, setCategories] = useState<Category[]>([])
-  const [showForm, setShowForm] = useState(false)
-  const [editing, setEditing] = useState<Budget | null>(null)
-  const [selectedCatIds, setSelectedCatIds] = useState<number[]>([])
-  const [amount, setAmount] = useState('')
-  const [periodMonths, setPeriodMonths] = useState(1)
-  const [error, setError] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [toasts, setToasts] = useState<Toast[]>([])
-  const toastId = useRef(0)
-  const alertedBudgets = useRef(new Set<string>())
+  const { scope, month, setMonth, thisMonth, startDay, currency } = useMonth()
+  const { changed, addToast, household } = useAppStore()
+  const { data, error } = useLoad<B[]>(`/budgets?month=${month}&scope=${scope}`)
+  const [form, setForm] = useState<{ budget?: B } | null>(null)
+  const limit = data?.reduce((s, b) => s + b.limit_amount, 0) ?? 0
+  const spent = data?.reduce((s, b) => s + b.spent, 0) ?? 0
 
-  function addToast(msg: string, level: 'warn' | 'danger') {
-    const id = ++toastId.current
-    setToasts(t => [...t, { id, msg, level }])
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 5000)
-  }
-
-  function load() {
-    api.get<Budget[]>(`/budgets?month=${month}`).then(data => {
-      setBudgets(data)
-      // Fire alerts for newly crossed thresholds
-      data.forEach(b => {
-        const pct = b.limit_amount > 0 ? (b.spent / b.limit_amount) * 100 : 0
-        const key50 = `${b.id}-50`, key75 = `${b.id}-75`, key100 = `${b.id}-100`
-        if (pct >= 100 && !alertedBudgets.current.has(key100)) {
-          alertedBudgets.current.add(key100)
-          addToast(`🚨 ${b.category_name}: budget fully spent (100%)`, 'danger')
-        } else if (pct >= 75 && !alertedBudgets.current.has(key75)) {
-          alertedBudgets.current.add(key75)
-          addToast(`⚠️ ${b.category_name}: 75% of budget used`, 'warn')
-        } else if (pct >= 50 && !alertedBudgets.current.has(key50)) {
-          alertedBudgets.current.add(key50)
-          addToast(`💡 ${b.category_name}: 50% of budget used`, 'warn')
-        }
-      })
-    })
-  }
-
-  useEffect(() => {
-    alertedBudgets.current.clear()
-    load()
-  }, [month])
-
-  useEffect(() => {
-    api.get<Category[]>('/categories').then(cats => setCategories(cats.filter(c => c.type !== 'income')))
-  }, [])
-
-  function openAdd() {
-    setEditing(null)
-    setSelectedCatIds([])
-    setAmount('')
-    setPeriodMonths(1)
-    setError('')
-    setShowForm(true)
-  }
-
-  function openEdit(b: Budget) {
-    setEditing(b)
-    setSelectedCatIds([b.category_id])
-    setAmount(String(b.limit_amount))
-    setPeriodMonths(b.period_months ?? 1)
-    setError('')
-    setShowForm(true)
-  }
-
-  function toggleCat(id: number) {
-    setSelectedCatIds(prev =>
-      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
-    )
-  }
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault()
-    setError('')
-    if (!editing && selectedCatIds.length === 0) { setError('Select at least one category'); return }
-    setSaving(true)
+  async function copy() {
     try {
-      if (editing) {
-        await api.put(`/budgets/${editing.id}`, { amount: parseFloat(amount) })
-      } else {
-        // Create one budget per selected category
-        await Promise.all(
-          selectedCatIds.map(catId =>
-            api.post('/budgets', { category_id: catId, month, amount: parseFloat(amount), period_months: periodMonths })
-          )
-        )
-      }
-      setShowForm(false)
-      load()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save')
-    } finally {
-      setSaving(false)
-    }
+      const { copied } = await api.post<{ copied: number }>('/budgets/copy', { month, scope })
+      changed()
+      addToast('success', copied ? `${copied} budgets copied from last month` : 'Last month had no budgets to copy')
+    } catch (e) { addToast('error', messageOf(e)) }
   }
-
-  async function handleDelete(id: number) {
-    if (!confirm('Delete this budget?')) return
-    await api.del(`/budgets/${id}`)
-    load()
-  }
-
-  const usedCatIds = new Set(budgets.map(b => b.category_id))
-  const availableCats = editing ? categories : categories.filter(c => !usedCatIds.has(c.id))
 
   return (
-    <div className="budgets-page">
-      {/* Toast alerts */}
-      <div className="budget-toasts">
-        {toasts.map(t => (
-          <div key={t.id} className={`budget-toast budget-toast--${t.level}`}>
-            {t.msg}
-            <button onClick={() => setToasts(ts => ts.filter(x => x.id !== t.id))}>✕</button>
-          </div>
-        ))}
+    <div className="sheet">
+      <div className="sheet-head">
+        <h1>{scope === 'home' ? 'Shared budgets' : 'Budgets'}</h1>
+        <MonthNav month={month} thisMonth={thisMonth} startDay={startDay} ahead={1} onChange={setMonth} />
+        <button className="btn btn--main" onClick={() => setForm({})}>Add budget</button>
       </div>
-
-      <div className="budgets-header">
-        <h1 className="page-title">Budgets</h1>
-        <div className="budgets-header-right">
-          <input
-            type="month"
-            value={month}
-            onChange={e => setMonth(e.target.value)}
-            className="filter-input"
-          />
-          <button className="btn-primary" onClick={openAdd}>+ Add budget</button>
-        </div>
-      </div>
-
-      {budgets.length === 0 ? (
-        <div className="empty-state">No budgets for this month. Add one to track spending.</div>
-      ) : (
-        <div className="budgets-list">
-          {budgets.map(b => (
-            <BudgetBar
-              key={b.id}
-              budget={b}
-              currency={currency}
-              onEdit={() => openEdit(b)}
-              onDelete={() => handleDelete(b.id)}
-            />
-          ))}
+      {error && <p className="empty">{error}</p>}
+      {data?.length === 0 && (
+        <div className="empty">
+          <p>{scope === 'home' ? `Set a limit that everyone in ${household?.name ?? 'your household'} can see and spend from. Only shared entries count.` : 'Set a limit for the categories that run away from you, such as eating out or shopping.'}</p>
+          <button className="btn btn--line" onClick={copy}>Copy last month’s budgets</button>
         </div>
       )}
-
-      {showForm && (
-        <div className="modal-overlay" onClick={() => setShowForm(false)}>
-          <div className="modal-card" onClick={e => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2 className="modal-title">{editing ? 'Edit budget' : 'New budget'}</h2>
-              <button className="modal-close" onClick={() => setShowForm(false)}>✕</button>
-            </div>
-            <form onSubmit={handleSubmit} className="txn-form">
-
-              {!editing && (
-                <div className="form-label">
-                  Categories
-                  <p className="form-hint" style={{ marginTop: '0.25rem' }}>Select one or more to track together</p>
-                  <div className="budget-cat-grid">
-                    {availableCats.length === 0 && (
-                      <p className="form-hint">All categories already have a budget this month.</p>
-                    )}
-                    {availableCats.map(c => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className={'budget-cat-chip' + (selectedCatIds.includes(c.id) ? ' budget-cat-chip--on' : '')}
-                        style={selectedCatIds.includes(c.id) ? { borderColor: c.color, background: c.color + '18', color: c.color } : {}}
-                        onClick={() => toggleCat(c.id)}
-                      >
-                        <span>{c.icon}</span> {c.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {!editing && (
-                <label className="form-label">
-                  Budget period
-                  <div className="budget-period-row">
-                    {PERIOD_OPTIONS.map(opt => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        className={'budget-period-btn' + (periodMonths === opt.value ? ' budget-period-btn--on' : '')}
-                        onClick={() => setPeriodMonths(opt.value)}
-                      >{opt.label}</button>
-                    ))}
-                  </div>
-                </label>
-              )}
-
-              <label className="form-label">
-                {editing ? 'Monthly limit' : `Total limit for ${PERIOD_OPTIONS.find(o => o.value === periodMonths)?.label}`}
-                <input
-                  type="number"
-                  min="1"
-                  step="0.01"
-                  value={amount}
-                  onChange={e => setAmount(e.target.value)}
-                  className="form-input"
-                  required
-                  autoFocus={!!editing}
-                  placeholder="0"
-                />
-              </label>
-
-              {error && <p className="form-error">{error}</p>}
-              <button type="submit" disabled={saving || (!editing && selectedCatIds.length === 0)} className="btn-primary btn-full">
-                {saving ? 'Saving…' : (editing ? 'Save changes' : `Add budget${selectedCatIds.length > 1 ? 's (' + selectedCatIds.length + ')' : ''}`)}
-              </button>
-            </form>
-          </div>
-        </div>
+      {!!data?.length && (
+        <>
+          <p className="quiet" style={{ marginBottom: 20 }}>{money(spent, currency)} spent of {money(limit, currency)} budgeted.</p>
+          <ul className="budget-list">{data.map(b => <Budget key={b.id} budget={b} currency={currency} onOpen={() => setForm({ budget: b })} />)}</ul>
+        </>
       )}
+      {form && <Form budget={form.budget} onClose={() => setForm(null)} />}
     </div>
+  )
+
+}
+
+function Form({ budget, onClose }: { budget?: B; onClose: () => void }) {
+  const { scope, month } = useMonth()
+  const { changed, addToast } = useAppStore()
+  const [category, setCategory] = useState<number | null>(null)
+  const [amount, setAmount] = useState(budget ? String(budget.limit_amount) : '')
+  const [period, setPeriod] = useState(1)
+  const { busy, error, setError, save } = useSave()
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!budget && !category) return setError('Pick a category.')
+    if (!(Number(amount) > 0)) return setError('Enter an amount above 0.')
+    const ok = await save(() => budget
+      ? api.put(`/budgets/${budget.id}`, { amount: Number(amount), scope })
+      : api.post('/budgets', { category_id: category, month, amount: Number(amount), period_months: period, scope }))
+    if (ok) { onClose(); changed(); addToast('success', budget ? 'Changes saved' : 'Budget added') }
+  }
+
+  async function remove() {
+    if (await save(() => api.del(`/budgets/${budget!.id}?scope=${scope}`))) { onClose(); changed(); addToast('success', 'Budget deleted') }
+  }
+
+  return (
+    <Dialog title={budget ? budget.category_name : 'Add a budget'} onClose={onClose}>
+      <form className="form" onSubmit={submit} noValidate>
+        {!budget && <CategoryPicker kind="expense" value={category} onChange={setCategory} />}
+        <label className="field">Limit
+          <input className="input input--money" type="number" inputMode="decimal" min="0" value={amount} placeholder="5000" autoFocus={!!budget} data-first onChange={e => setAmount(e.target.value)} />
+        </label>
+        {!budget && (
+          <label className="field">Lasts for
+            <select className="input" value={period} onChange={e => setPeriod(Number(e.target.value))}>
+              {Object.entries(PERIODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </label>
+        )}
+        <p className="error" role="alert">{error}</p>
+        <button className="btn btn--main btn--wide" disabled={busy}>{budget ? 'Save changes' : 'Add budget'}</button>
+        {budget && <button type="button" className="btn btn--danger btn--wide" onClick={remove}>Delete budget</button>}
+      </form>
+    </Dialog>
   )
 }
